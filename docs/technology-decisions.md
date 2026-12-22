@@ -52,9 +52,9 @@
 | Tooling             | vitest                                              | **5.1.2**                         | 5.1.2                   | —                           | ✅ Default test runner for new NestJS 12 projects                                                                                                                               |
 | Tooling             | prettier                                            | **3.10.3**                        | 3.10.3                  | —                           | ✅                                                                                                                                                                              |
 | Types               | @types/node / @types/react / @types/pg              | **26.6.12 / 19.3.4 / 8.23.1**     | same                    | —                           | ✅ Match the Node 26, React 19.3 and pg 8.23 lines                                                                                                                              |
-| Hosting             | @vercel/functions                                   | **4.0.7**                         | 4.0.7                   | Vercel                      | ✅ `waitUntil`, `attachDatabasePool`. Engines `node >=22`                                                                                                                       |
-| Hosting             | @vercel/blob                                        | **3.0.1**                         | 3.0.1                   | Vercel                      | ✅ Private object storage. Engines `node >=22`                                                                                                                                  |
-| Hosting             | vercel (CLI, run with `pnpm dlx`, not a dependency) | **69.7.0**                        | 69.7.0                  | Vercel                      | ✅ NestJS zero-config needs ≥48.4.0                                                                                                                                             |
+| Hosting             | @vercel/functions                                   | **4.0.5**                         | 4.0.7                   | Vercel                      | ✅ `waitUntil`, `getDeadline`, `attachDatabasePool`. Engines `node >=22`. 4.0.7 was inside the 3-day release-age guard                                                          |
+| Hosting             | @vercel/blob                                        | **3.0.0**                         | 3.0.1                   | Vercel                      | ✅ Private object storage. Engines `node >=22`. 3.0.1 was inside the 3-day release-age guard                                                                                    |
+| Hosting             | vercel (CLI, run with `pnpm dlx`, not a dependency) | **69.5.1**                        | 69.7.0                  | Vercel                      | ✅ NestJS zero-config needs ≥48.4.0                                                                                                                                             |
 | AI (speech-to-text) | groq-sdk                                            | **1.6.0**                         | 1.6.0                   | —                           | ✅ Official Groq SDK (`groq/groq-typescript`). Groq approved (§5.9)                                                                                                             |
 | Local dev           | postgres Docker image                               | **18.7-alpine**                   | 19.0                    | —                           | ✅ Mature 18.x line. 19.0 is a fresh .0 release. Neon's project version is matched to it when the project is created                                                            |
 | AI                  | @modelcontextprotocol/node                          | **2.1.3**                         | 2.1.3                   | —                           | ✅ Official MCP v2 adapter for Node.js requests, which Express passes on. Replaces the planned `@modelcontextprotocol/express` (§5.6)                                           |
@@ -304,7 +304,7 @@ GitHub repo (pnpm monorepo)
 ├── apps/api  ──► Vercel project "one-inbox-api"  (NestJS 12, one function)
 │                   ├── REST API      /v1/*
 │                   ├── MCP endpoint  /mcp   (Streamable HTTP, stateless)
-│                   └── Job runner    /internal/jobs/*   (cron + waitUntil)
+│                   └── Job runner    /v1/jobs/run   (daily cron; waitUntil after requests)
 └── packages/*  (shared Zod contracts, config. Not deployed separately)
 
 Neon Postgres (Vercel Marketplace)    Vercel Blob (private store per environment)
@@ -316,28 +316,28 @@ Neon Postgres (Vercel Marketplace)    Vercel Blob (private store per environment
 
 ### 5.3 Background processing
 
-> **Current state:** the job table, retries (3 attempts) and recovery of abandoned jobs are built, and jobs run inside the API process. `waitUntil()` and the daily cron job are added in the deployment phase.
+> **As built:** jobs run inside the API process, with three attempts and recovery of abandoned jobs. `jobs/background-time.ts` is the only part that knows the host. On Vercel it keeps the function awake with `waitUntil()` and reads the time that is left with `getDeadline()`; a message is not started with less than 100 seconds left, so it is not cut off halfway. Because the free plan has only a daily cron job, opening the inbox also starts messages that still wait. An open page asks again every 2.5 seconds, so a queue keeps moving while somebody watches it. The cron route is `GET /v1/jobs/run` and needs `CRON_SECRET`.
 
 The documented GA options are `waitUntil`, Cron Jobs, and functions limited to 800 s. On that basis:
 
 1. A request that needs slow work (transcribing a voice note, AI extraction from a receipt) writes the business record **and** a `job` row in **one database transaction** (transactional outbox). Then it calls `waitUntil()` to start processing immediately.
-2. A **Cron Job** (once a day on Hobby for the demo, every minute on Pro in production) calls a protected `/internal/jobs/sweep` route (`CRON_SECRET` bearer). It picks up jobs that failed, timed out or were never started, using `SELECT … FOR UPDATE SKIP LOCKED`, with retry counts, backoff and a dead-letter state.
+2. A **Cron Job** (once a day on Hobby for the demo, every minute on Pro in production) calls the protected `/v1/jobs/run` route (`CRON_SECRET` bearer). It picks up jobs that failed, timed out or were never started, using `SELECT … FOR UPDATE SKIP LOCKED`, with retry counts, backoff and a dead-letter state.
 3. Jobs are **idempotent** (keyed by job ID) and split into steps that each finish well within 800 s, with progress stored in Postgres. Steps that wait for human approval are database states, not running processes.
 
 This adds no new services, keeps jobs consistent with the data they belong to, and avoids Beta products. **Planned re-evaluation:** move to Vercel Workflows once its NestJS support is GA, and from Cron Jobs to Schedules once Schedules is GA. Cron Jobs being marked legacy is the one known tradeoff of this design.
 
 ### 5.4 Database: Neon Postgres via the Vercel Marketplace
 
-- **Integration:** Vercel-managed (unified billing). It injects `DATABASE_URL` (**pooled, PgBouncer**) and `DATABASE_URL_UNPOOLED` (direct) for each environment.
+- **Integration (not used, see "Least privilege"):** Vercel-managed (unified billing). It injects `DATABASE_URL` (**pooled, PgBouncer**) and `DATABASE_URL_UNPOOLED` (direct) for each environment.
 - **Runtime:** `@prisma/adapter-pg` + `pg` `Pool` on the pooled URL. The pool is created at module scope and registered with `attachDatabasePool()` so idle connections close before the instance is suspended. Pool size is set against Neon's connection limit.
-- **Migrations:** `prisma migrate deploy` over the **unpooled** URL, run in the API project's build command. Every migration must be **backward compatible (expand → migrate → contract)**, because the database changes before the new deployment receives traffic.
-- **Least privilege:** the API connects as a role that can read and write rows but cannot change the schema; migrations and seeding use the schema owner. Locally, `docker/postgres/init` creates both roles. **Neon's integration gives both URLs the owner role**, so on Vercel the same `one_inbox_app` role has to be created in Neon and `DATABASE_URL` pointed at it. This is a deployment-phase step and is not done yet.
+- **Migrations:** `prisma migrate deploy` over the **unpooled** URL, started by hand with `pnpm db:online` before a release. The first plan ran them in the build on Vercel, but then the password of the database owner would also be readable by the running app. Every migration must be **backward compatible (expand → migrate → contract)**, because the database changes before the new deployment receives traffic.
+- **Least privilege:** the API connects as a role that can read and write rows but cannot change the schema; migrations and seeding use the schema owner. Locally, `docker/postgres/init` creates both roles. **Neon's integration gives both URLs the owner role**, so on Vercel the same `one_inbox_app` role has to be created in Neon and `DATABASE_URL` pointed at it. `pnpm db:online` creates it, and the integration is not used: a Neon project is created directly and only the limited login is stored on Vercel.
 - **Previews:** each Git branch gets a Neon branch (`preview/<branch>`) created from production, so preview migrations never touch production data. Old branches are removed through Vercel's deployment retention setting or a cleanup job.
 - **Plan for the demo: Free** (6 h restore window, no scheduled backups). This is acceptable because the demo holds only demo data. A production launch would need at least **Launch** (7-day restore, scheduled backups) or **Scale** (30-day restore, SLA, SOC 2).
 
 ### 5.5 Object storage: Vercel Blob
 
-> **Current state:** files go through the API, limited to 4 MB per message so that they fit Vercel's 4.5 MB request limit. Direct browser uploads are therefore not needed for the demo. Local development stores files in `.data/uploads` behind the `FileStorage` interface; the Vercel Blob version is added in the deployment phase.
+> **Current state:** files go through the API, limited to 4 MB per message so that they fit Vercel's 4.5 MB request limit. Direct browser uploads are therefore not needed for the demo. Files are kept behind the `FileStorage` interface: in `.data/uploads` locally, in a private Blob store on Vercel. The API refuses to start on Vercel without a store, because the disk of a function does not last.
 
 - **Private** stores only. Production has its own store, separate from preview/development, so previews can never read or overwrite production files.
 - Uploads go **directly from the browser** (client upload). The API authenticates the user and authorizes the path in `onBeforeGenerateToken`, restricts `allowedContentTypes` and `maximumSizeInBytes`, and records the owner in `onUploadCompleted`. Files are served through authorization-checked API routes or short-lived signed URLs, and stored under immutable random-suffix paths.

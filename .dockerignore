@@ -1,0 +1,15 @@
+# Secrets must never end up in an image.
+**/.env
+**/.env.*
+
+.git
+.github
+.data
+.vercel
+docs
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/*.tsbuildinfo
+**/src/generated

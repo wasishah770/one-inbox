@@ -1,19 +1,33 @@
-# Local development only. Production runs on Vercel with managed Postgres (Neon); see README.
-# Start: docker compose up -d db
+# For this computer only. Production runs on Vercel with managed Postgres (Neon); see README.
+# Everything:         docker compose up --build
+# Only the database:  pnpm db:up  (then start the apps with pnpm dev)
 name: one-inbox
+
+x-image: &image
+  image: one-inbox
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+
+x-app: &app
+  <<: *image
+  # Your Groq key and optional settings. Values under `environment` win.
+  env_file:
+    - path: .env.local
+      required: false
 
 services:
   db:
     image: postgres:18.7-alpine
     restart: unless-stopped
     environment:
-      # Local-only credentials for a database bound to 127.0.0.1. Override them in .env.local.
+      # Local-only credentials for a database bound to 127.0.0.1.
       POSTGRES_USER: one_inbox
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-one_inbox_local}
       POSTGRES_DB: one_inbox
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-one_inbox_app_local}
     ports:
-      - '127.0.0.1:5432:5432'
+      - '127.0.0.1:${DB_PORT:-5432}:5432'
     volumes:
       # Postgres 18 images keep data under /var/lib/postgresql/18/docker, so mount the parent.
       - db-data:/var/lib/postgresql
@@ -24,5 +38,66 @@ services:
       timeout: 5s
       retries: 10
 
+  # Creates the tables and the sample data, then stops. Running it again changes nothing.
+  setup:
+    <<: *app
+    working_dir: /app/apps/api
+    command: sh -c "node_modules/.bin/prisma migrate deploy && node dist/database/seed/run.js"
+    environment:
+      DATABASE_URL_UNPOOLED: postgresql://one_inbox:${POSTGRES_PASSWORD:-one_inbox_local}@db:5432/one_inbox
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    working_dir: /app/apps/api
+    command: node dist/main.js
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_PORT: 3001
+      DATABASE_URL: postgresql://one_inbox_app:${APP_DB_PASSWORD:-one_inbox_app_local}@db:5432/one_inbox
+      # The API never gets the login of the database owner.
+      DATABASE_URL_UNPOOLED: ''
+      UPLOAD_DIR: /data/uploads
+      WEB_URL: http://localhost:${WEB_PORT:-3000}
+      # There is no HTTPS on this computer.
+      SECURE_COOKIES: 'false'
+    ports:
+      - '127.0.0.1:${API_PORT:-3001}:3001'
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/v1/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  web:
+    <<: *image
+    working_dir: /app/apps/web
+    command: node_modules/.bin/next start --port 3000
+    restart: unless-stopped
+    # Only what it needs: the web app never sees the keys and passwords in .env.local.
+    environment:
+      NODE_ENV: production
+      API_ORIGIN: http://api:3001
+    ports:
+      - '127.0.0.1:${WEB_PORT:-3000}:3000'
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   db-data:
+  uploads:

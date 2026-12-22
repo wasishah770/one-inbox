@@ -8,15 +8,16 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 
 ## Status
 
-| Part                                                         | State   |
-| ------------------------------------------------------------ | ------- |
-| PostgreSQL schema, sample data, local database in Docker     | Done    |
-| AI agent with lookup tools and checks                        | Done    |
-| Inbox API with voice notes, images and background processing | Done    |
-| Staff accounts, login, review screens and records            | Done    |
-| MCP server for other AI applications                         | Done    |
-| Accuracy test set                                            | Done    |
-| Full Docker Compose, Vercel deployment                       | Planned |
+| Part                                                         | State                    |
+| ------------------------------------------------------------ | ------------------------ |
+| PostgreSQL schema, sample data, local database in Docker     | Done                     |
+| AI agent with lookup tools and checks                        | Done                     |
+| Inbox API with voice notes, images and background processing | Done                     |
+| Staff accounts, login, review screens and records            | Done                     |
+| MCP server for other AI applications                         | Done                     |
+| Accuracy test set                                            | Done                     |
+| Full Docker Compose for local runs                           | Done                     |
+| Online on Vercel                                             | Prepared, not online yet |
 
 ## What you need
 
@@ -25,7 +26,27 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/), running
 - A free Groq API key from [console.groq.com/keys](https://console.groq.com/keys)
 
-## Run it
+## Run it with Docker
+
+This starts the database, the API and the web app with one command. You need only Docker Desktop and the Groq key.
+
+```
+git clone https://github.com/wasishah770/one-inbox.git
+cd one-inbox
+cp .env.example .env.local
+```
+
+Open `.env.local`, put your key after `GROQ_API_KEY=`, and run:
+
+```
+docker compose up --build
+```
+
+The first start downloads and builds everything, which takes several minutes. The app is ready at http://localhost:3000 when the terminal shows `web-1 ... Ready`. Log in as `ayesha.khan@staff.example` with the password `one-inbox-demo`; the other accounts are listed below.
+
+Press `Ctrl+C` to stop. `docker compose down` removes the containers and keeps the data. If port 3000, 3001 or 5432 is in use, choose others with `WEB_PORT`, `API_PORT` and `DB_PORT`, for example in a file named `.env` next to `docker-compose.yml`.
+
+## Run it for development
 
 **1. Get the code and install packages**
 
@@ -201,6 +222,58 @@ Anyone with the token can look up every owner and dealer, so treat it like a pas
 
 A full run uses about 70 of Groq's 100 free requests a day, so the inbox can run out of its allowance after it. It takes about 25 minutes, because the free plan allows about one message a minute. If the allowance runs out during the run, use the same command later: it continues where it stopped. It uses the test database, so do not run it at the same time as `pnpm test`.
 
+## Put it online
+
+The app runs on free plans: two [Vercel](https://vercel.com) projects from this repository (API and web app), a [Neon](https://neon.tech) database and a private Vercel Blob store for voice notes and photos. All of them are in Singapore, the nearest region to Pakistan that Vercel and Neon both offer. Docker is not used online.
+
+Passwords and keys go only into `.env.online` on your computer, which Git ignores, and into the environment variables on Vercel.
+
+**1. Database (Neon)**
+
+1. Create a project with PostgreSQL 18 in the region **AWS Asia Pacific 1 (Singapore)**.
+2. Press **Connect**, switch **Connection pooling** off, and copy the connection string.
+3. Create the file `.env.online` in the project folder:
+
+   ```
+   DATABASE_URL_UNPOOLED=<the connection string>
+   APP_DB_PASSWORD=<a new password, at least 24 letters and digits>
+   SEED_STAFF_PASSWORD=<the password for the sample accounts, at least 12 characters>
+   ```
+
+   This makes a good password: `node -e "console.log(crypto.randomBytes(24).toString('hex'))"`
+
+4. Stop `pnpm dev` if it runs, and run `pnpm db:online`. It creates a limited login for the API, the tables and the sample data, and prints the `DATABASE_URL` for the next step. Put `APP_DB_PASSWORD` in the marked place.
+
+Run `pnpm db:online` again before every release that adds a migration. The connection string from Neon can change every table, so do not store it on Vercel.
+
+**2. API (Vercel)**
+
+1. **Add New → Project**, import the repository, and choose `apps/api` as **Root Directory**. Vercel recognizes NestJS; region, build and daily job come from `apps/api/vercel.json`.
+2. Add these environment variables, mark them as **Sensitive**, and deploy:
+
+   | Variable                                           | Value                                                                  |
+   | -------------------------------------------------- | ---------------------------------------------------------------------- |
+   | `DATABASE_URL`                                     | From step 1                                                            |
+   | `GROQ_API_KEY`                                     | Your Groq key                                                          |
+   | `CRON_SECRET`                                      | A new secret for the daily job                                         |
+   | `MCP_TOKEN`                                        | A new secret, or leave it out to keep the MCP server off               |
+   | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Your mail account. Leave them out until step 3 has given you `WEB_URL` |
+
+3. In the project, open **Storage → Create → Blob**. Choose **Private** access and Singapore, and connect it to this project. The API does not start without it. Then redeploy.
+4. Open `https://<api project>.vercel.app/v1/health/ready`. It must show `"database":"up"`.
+
+**3. Web app (Vercel)**
+
+1. Import the repository a second time, with `apps/web` as **Root Directory** and one variable: `API_ORIGIN` = `https://<api project>.vercel.app`, without a slash at the end. The address is stored during the build, so redeploy after changing it.
+2. In the API project, set `WEB_URL` = `https://<web project>.vercel.app` and the `SMTP_` variables, and redeploy.
+3. Open the web app, log in as `ayesha.khan@staff.example` with `SEED_STAFF_PASSWORD`, and add a message with a photo.
+
+**4. Limit the MCP server (if you use it)**
+
+In the API project, open **Firewall → Configure → New Rule**: if the request path equals `/mcp`, rate limit to 60 requests a minute for each IP address.
+
+**What the free plans mean:** Vercel stops the app between visits. After a message arrives, reading it goes on in the background for at most five minutes. A message that did not fit is picked up when somebody opens the inbox, or by the daily job at 7:00 in Pakistan. After a quiet time the first page takes a few seconds, because the database wakes up.
+
 ## Commands
 
 | Command           | What it does                                                        |
@@ -213,6 +286,7 @@ A full run uses about 70 of Groq's 100 free requests a day, so the inbox can run
 | `pnpm db:deploy`  | Apply database migrations                                           |
 | `pnpm db:migrate` | Create a migration after editing `schema.prisma`                    |
 | `pnpm db:seed`    | Add the sample data. Safe to repeat; existing rows are not changed  |
+| `pnpm db:online`  | Prepare or update the online database (see "Put it online")         |
 
 To start again with an empty database, run `docker compose down -v`, then repeat step 3. **This deletes all local data.**
 
@@ -230,7 +304,7 @@ message -> voice notes and images turned into text (Whisper, Qwen)
 - `apps/api`: NestJS API, the agent, and the Prisma schema and migrations
 - `apps/web`: Next.js web app
 - `packages/shared`: record formats and helpers used by both
-- `docker/`: setup script for the local database
+- `docker/`: the image for local runs, and the setup script for the local database
 - `docs/technology-decisions.md`: versions, design decisions and their reasons
 
 Staff see and decide only the drafts and records of their own department; admins see everything. A message that has not been read yet has no department, so everyone sees it. The API enforces this, not only the screens.
