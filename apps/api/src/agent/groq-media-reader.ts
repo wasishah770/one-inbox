@@ -1,5 +1,6 @@
 import { toFile, type Groq } from 'groq-sdk';
 import { z } from 'zod';
+import { asLimitError } from './ai-limit.js';
 import { MediaReader, type MediaFile } from './media-reader.js';
 
 const SPEECH_MODEL = 'whisper-large-v3';
@@ -45,21 +46,23 @@ export class GroqMediaReader extends MediaReader {
 
   async readImage(file: MediaFile): Promise<string> {
     const url = `data:${file.contentType};base64,${file.data.toString('base64')}`;
-    const completion = await this.groq.chat.completions.create({
-      model: VISION_MODEL,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: IMAGE_PROMPT },
-            { type: 'image_url', image_url: { url } },
-          ],
-        },
-      ],
-      reasoning_effort: 'none',
-      temperature: 0,
-      max_completion_tokens: 1_500,
-    });
+    const completion = await this.groq.chat.completions
+      .create({
+        model: VISION_MODEL,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: IMAGE_PROMPT },
+              { type: 'image_url', image_url: { url } },
+            ],
+          },
+        ],
+        reasoning_effort: 'none',
+        temperature: 0,
+        max_completion_tokens: 1_500,
+      })
+      .catch(explainLimit);
     const text = completion.choices[0]?.message.content?.trim() ?? '';
     if (text === '') throw new Error('The model returned nothing for the image');
     return text;
@@ -69,13 +72,19 @@ export class GroqMediaReader extends MediaReader {
     file: MediaFile,
     hints: { language?: 'en' | 'ur'; prompt?: string },
   ): Promise<Transcript> {
-    const response = await this.groq.audio.transcriptions.create({
-      file: await toFile(file.data, file.name, { type: file.contentType }),
-      model: SPEECH_MODEL,
-      response_format: 'verbose_json',
-      temperature: 0,
-      ...hints,
-    });
+    const response = await this.groq.audio.transcriptions
+      .create({
+        file: await toFile(file.data, file.name, { type: file.contentType }),
+        model: SPEECH_MODEL,
+        response_format: 'verbose_json',
+        temperature: 0,
+        ...hints,
+      })
+      .catch(explainLimit);
     return TranscriptSchema.parse(response);
   }
+}
+
+function explainLimit(error: unknown): never {
+  throw asLimitError(error) ?? error;
 }

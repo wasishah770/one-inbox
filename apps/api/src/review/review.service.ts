@@ -24,7 +24,7 @@ import { MessageProcessor, pakistanDate } from '../agent/message-processor.servi
 import { auditStaff } from '../audit/audit.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Draft, Prisma } from '../generated/prisma/client.js';
-import { countOpenJobs } from '../jobs/open-jobs.js';
+import { cancelPausedJobs, countOpenJobs } from '../jobs/open-jobs.js';
 import { statusOfDrafts, visibleMessages } from '../inbox/visibility.js';
 import { LookupService } from '../lookup/lookup.service.js';
 
@@ -204,7 +204,10 @@ export class ReviewService {
     });
 
     const answer = await this.processor.readReply(draft, text);
-    if (answer === null) return { read: false, stillMissing: draft.openQuestions.length };
+    if (answer === null || answer === 'limited') {
+      const stillMissing = draft.openQuestions.length;
+      return { read: false, aiLimited: answer === 'limited', stillMissing };
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await openDraft(tx, staff, draftId, version);
@@ -230,7 +233,7 @@ export class ReviewService {
       });
       await updateMessageStatus(tx, draft.messageId);
     });
-    return { read: true, stillMissing: answer.openQuestions.length };
+    return { read: true, aiLimited: false, stillMissing: answer.openQuestions.length };
   }
 
   /** Closes a message that needs no record, such as spam or a photo nobody can read. */
@@ -254,6 +257,7 @@ export class ReviewService {
 async function lockIdleMessage(tx: Transaction, id: string): Promise<void> {
   const [message] = await tx.$queryRaw<{ status: string }[]>`
     SELECT status::text AS status FROM messages WHERE id = ${id}::uuid FOR UPDATE`;
+  await cancelPausedJobs(tx, id);
   if (message?.status === 'PROCESSING' || (await countOpenJobs(tx, id)) > 0) {
     throw new ConflictException('The AI is reading this message. Please wait a moment.');
   }

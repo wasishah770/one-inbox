@@ -104,15 +104,16 @@ An admin sees a building for each department, with a pile of letters for the dra
 
 With **New message** you can add a text, record a voice note, or upload photos.
 
-| Situation                        | What to do                                                                                                         |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Details are missing              | Copy the questions, send them to the sender, and paste the answer. The AI fills only the empty details             |
-| The AI could not read a message  | **Try again**, or **Fill it in by hand**                                                                           |
-| The AI overlooked something      | **Add another record**                                                                                             |
-| It belongs to another department | **Edit** it and change the type                                                                                    |
-| The message needs no record      | **No record needed**                                                                                               |
-| It was rejected by mistake       | **Undo the rejection**                                                                                             |
-| A record was approved by mistake | Open it under **Records** and cancel it with a reason. A cancelled booking makes its plot available for sale again |
+| Situation                                  | What to do                                                                                                                                    |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Details are missing                        | Copy the questions, send them to the sender, and paste the answer. The AI fills only the empty details                                        |
+| The AI could not read a message            | **Try again**, or **Fill it in by hand**                                                                                                      |
+| "The free AI requests are used up for now" | Nothing is broken. The messages are saved, and the AI reads them when someone opens the inbox after the time shown. Or **Fill it in by hand** |
+| The AI overlooked something                | **Add another record**                                                                                                                        |
+| It belongs to another department           | **Edit** it and change the type                                                                                                               |
+| The message needs no record                | **No record needed**                                                                                                                          |
+| It was rejected by mistake                 | **Undo the rejection**                                                                                                                        |
+| A record was approved by mistake           | Open it under **Records** and cancel it with a reason. A cancelled booking makes its plot available for sale again                            |
 
 **History and sources** below a message shows who did what, and what the AI looked up.
 
@@ -333,5 +334,5 @@ Received messages are queued in the database, so none is lost if the app stops. 
 | An MCP client gets error 404                   | `MCP_TOKEN` is empty in `.env.local`, or the app was not started again after setting it                                                                                             |
 | An MCP client gets error 401                   | The token in its `Authorization` header differs from `MCP_TOKEN`                                                                                                                    |
 | The agent reports error 401                    | The Groq key in `.env.local` is wrong                                                                                                                                               |
-| The agent reports error 429                    | The free Groq limit is used up. Wait a while and try again                                                                                                                          |
+| The agent reports error 429                    | The free Groq limit is used up. The inbox says so and shows when the AI goes on reading. If it still has no requests then, it waits another hour                                    |
 | Prisma warns about Node 26 or offers version 8 | Ignore both. Prisma works on Node 26 here, and that version 8 is a pre-release                                                                                                      |

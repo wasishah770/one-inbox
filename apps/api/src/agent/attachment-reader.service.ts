@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Attachment } from '../generated/prisma/client.js';
 import { FileStorage } from '../files/file-storage.js';
+import { AiLimitError } from './ai-limit.js';
 import { MediaReader } from './media-reader.js';
 
 /** Reads a message's voice notes and images once and stores the text next to the file. */
@@ -46,6 +47,8 @@ export class AttachmentReader {
       });
       return true;
     } catch (error) {
+      // The file is fine and can be read later.
+      if (error instanceof AiLimitError) throw error;
       const reason = error instanceof Error ? error.message : 'Unknown error';
       this.logger.warn(`Attachment ${attachment.id} could not be read: ${reason.slice(0, 300)}`);
       await this.prisma.attachment.update({

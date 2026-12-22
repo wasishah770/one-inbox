@@ -3,9 +3,10 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import type { MessageDetail, MessagePage, MessageReceipt } from '@one-inbox/shared';
+import type { InboxOverview, MessageDetail, MessagePage, MessageReceipt } from '@one-inbox/shared';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AiLimitError } from '../../src/agent/ai-limit.js';
 import { ChatModel } from '../../src/agent/chat-model.js';
 import { MediaReader, type MediaFile } from '../../src/agent/media-reader.js';
 import { AppModule } from '../../src/app.module.js';
@@ -82,6 +83,7 @@ beforeEach(() => {
   model.lookups = [];
   model.drafts = [];
   model.seen.length = 0;
+  model.failure = new Error('Groq is unavailable');
   reader.answers = [];
 });
 
@@ -209,6 +211,85 @@ describe('background processing', () => {
     await worker.whenIdle();
     expect((await detail(id)).status).toBe('AWAITING_REVIEW');
     await http().post(`/v1/messages/${id}/process`).expect(409);
+  });
+
+  describe('when the allowance of the AI is used up', () => {
+    const attempts = (id: string) => prisma.agentRun.count({ where: { messageId: id } });
+    const pausedUntil = async () =>
+      ((await http().get('/v1/overview').expect(200)).body as InboxOverview).aiPausedUntil;
+    const receive = async () => receiptOf(await send({ body: TEXT }).expect(201)).id;
+
+    beforeEach(() => {
+      model.failure = new AiLimitError('Limit 100, Used 100 requests per day');
+    });
+
+    it('pauses every message for an hour, says so, and then reads them', async () => {
+      const first = await receive();
+      await worker.whenIdle();
+      const later = await receive();
+      await worker.whenIdle();
+
+      const until = await pausedUntil();
+      const minutes = (new Date(until ?? 0).getTime() - Date.now()) / 60_000;
+      expect(minutes).toBeGreaterThan(59);
+      expect(minutes).toBeLessThanOrEqual(60);
+      for (const id of [first, later]) {
+        expect(await detail(id)).toMatchObject({
+          status: 'RECEIVED',
+          queued: true,
+          pausedUntil: until,
+        });
+      }
+      const { items } = (await http().get('/v1/messages?stage=TO_DO').expect(200))
+        .body as MessagePage;
+      expect(items.find(({ id }) => id === later)?.pausedUntil).toBe(until);
+      expect((await detail(first)).history.map(({ action }) => action)).toContain(
+        'message.ai_limit_reached',
+      );
+      // Asking again would only use up the requests that become free.
+      worker.kick();
+      await worker.whenIdle();
+      expect([await attempts(first), await attempts(later)]).toEqual([1, 0]);
+
+      model.drafts = [lead, lead];
+      await retryNow();
+      for (const id of [first, later]) {
+        expect(await detail(id)).toMatchObject({ status: 'AWAITING_REVIEW', pausedUntil: null });
+      }
+      expect(await pausedUntil()).toBeNull();
+    });
+
+    it('never counts the pause as a failed attempt', async () => {
+      const id = await receive();
+      await worker.whenIdle();
+      for (let hour = 1; hour <= 4; hour++) await retryNow();
+      expect(await attempts(id)).toBe(5);
+      expect(await detail(id)).toMatchObject({ status: 'RECEIVED', queued: true });
+    });
+
+    it('waits with a photo instead of marking it as unreadable', async () => {
+      reader.answers = [new AiLimitError('Limit 100, Used 100 requests per day')];
+      const { id } = receiptOf(
+        await http().post('/v1/messages').attach('files', PNG, 'slip.png').expect(201),
+      );
+      await worker.whenIdle();
+      const message = await detail(id);
+      expect(message.pausedUntil).not.toBeNull();
+      expect(message.attachments[0]?.extractionStatus).toBe('PENDING');
+    });
+
+    it('lets staff go first', async () => {
+      const id = await receive();
+      await worker.whenIdle();
+      await http().post(`/v1/messages/${id}/dismiss`).expect(204);
+      expect(await detail(id)).toMatchObject({
+        status: 'COMPLETED',
+        queued: false,
+        pausedUntil: null,
+      });
+      await retryNow();
+      expect(await attempts(id)).toBe(1);
+    });
   });
 
   it('uses the text when an image stays unreadable, and warns staff', async () => {

@@ -94,6 +94,8 @@ export interface MessageSummary {
   readonly status: MessageStatus;
   /** True while the message waits for the agent or is being read. */
   readonly queued: boolean;
+  /** Set while a queued message waits because the allowance of the AI service is used up. */
+  readonly pausedUntil: string | null;
   readonly attachmentCount: number;
   readonly drafts: readonly DraftSummary[];
 }
@@ -108,6 +110,8 @@ export interface InboxOverview {
   readonly stages: Readonly<Record<Stage, number>>;
   /** Drafts that wait for a decision, for each department the staff member works with. */
   readonly waiting: Readonly<Partial<Record<Department, number>>>;
+  /** When the AI goes on reading, if its allowance is used up now. */
+  readonly aiPausedUntil: string | null;
 }
 
 export interface AttachmentView {

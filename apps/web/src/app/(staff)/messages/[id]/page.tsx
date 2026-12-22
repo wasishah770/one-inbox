@@ -13,6 +13,7 @@ import { ReadButton } from '@/components/read-button';
 import { currentStaff, readApi } from '@/lib/api';
 import { CHANNEL_LABELS, formatPhone, formatTime, senderLabel } from '@/lib/format';
 import { describeEntry } from '@/lib/history';
+import { isReading } from '@/lib/reading';
 
 export const metadata: Metadata = { title: 'Message' };
 
@@ -23,7 +24,7 @@ export default async function MessagePage({ params }: { params: Promise<{ id: st
     currentStaff(),
     readApi<MessagePageData>('messages?stage=TO_DO&limit=25'),
   ]);
-  const reading = message.queued || message.status === 'PROCESSING';
+  const reading = isReading(message);
   const next = waiting.items.find(({ id, drafts }) => id !== message.id && drafts.length > 0);
 
   return (
@@ -110,6 +111,20 @@ function NoDraft({ message, reading }: { message: MessageDetail; reading: boolea
       </>
     );
   }
+  if (message.pausedUntil !== null) {
+    return (
+      <>
+        <h2 className={heading}>Waiting for free AI requests</h2>
+        <p className="mt-2" role="status">
+          The message is saved and nothing is broken. The free AI plan allows a limited number of
+          requests a day, and they are used up for now. The AI reads this message when someone opens
+          the inbox after <strong>{formatTime(message.pausedUntil)}</strong>.
+        </p>
+        <p className="mt-2 mb-5">If you cannot wait, fill it in by hand below.</p>
+        <DismissButton messageId={message.id} />
+      </>
+    );
+  }
   if (message.status === 'COMPLETED') {
     return (
       <>
@@ -124,7 +139,7 @@ function NoDraft({ message, reading }: { message: MessageDetail; reading: boolea
       <h2 className={heading}>{failed ? 'The AI could not read this message' : 'Not read yet'}</h2>
       <p className="mt-2 mb-5">
         {failed
-          ? 'The AI service may be busy or at its daily limit. Try again, or fill it in by hand.'
+          ? 'The AI service did not answer, or found nothing to read. Try again, or fill it in by hand.'
           : 'The AI reads the message and prepares the record. You check it before it is saved.'}
       </p>
       <div className="flex flex-wrap items-center gap-4">

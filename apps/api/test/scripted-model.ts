@@ -8,6 +8,8 @@ export type Lookup = readonly [tool: string, args: unknown];
 export class ScriptedModel extends ChatModel {
   lookups: Lookup[] = [];
   drafts: (AgentOutput | string)[] = [];
+  /** Why it fails when it runs out of drafts. */
+  failure = new Error('Groq is unavailable');
   /** Every conversation the model was shown. */
   readonly seen: string[] = [];
 
@@ -26,7 +28,7 @@ export class ScriptedModel extends ChatModel {
   writeDraft(messages: readonly ChatCompletionMessageParam[]): Promise<DraftTurn> {
     this.seen.push(JSON.stringify(messages));
     const next = this.drafts.shift();
-    if (next === undefined) return Promise.reject(new Error('Groq is unavailable'));
+    if (next === undefined) return Promise.reject(this.failure);
     return Promise.resolve({
       content: typeof next === 'string' ? next : JSON.stringify(next),
       usage: { model: 'large', inputTokens: 200, outputTokens: 20 },

@@ -7,6 +7,7 @@ import type {
   ChatCompletionMessageParam,
 } from 'groq-sdk/resources/chat/completions';
 import { z } from 'zod';
+import { asLimitError } from './ai-limit.js';
 import { ChatModel, type DraftTurn, type LookupTurn, type Usage } from './chat-model.js';
 
 // The free tier limits each model separately (100 requests a day, 8,000 tokens a minute), so the
@@ -75,10 +76,10 @@ export class GroqChatModel extends ChatModel {
   /**
    * Tries each model in turn. The SDK already retries short rate limits, timeouts and server
    * errors, so reaching the second model means the first is really unavailable, or it produced
-   * output that Groq rejected.
+   * output that Groq rejected. Only when no model has any allowance left, that is the reason given.
    */
   private async complete(models: readonly string[], request: Request): Promise<ChatCompletion> {
-    let lastError: unknown;
+    const errors: Error[] = [];
     for (const model of models) {
       try {
         return await this.groq.chat.completions.create({ ...request, model });
@@ -89,10 +90,11 @@ export class GroqChatModel extends ChatModel {
         }
         if (refusedDraft(error) !== null) throw error;
         this.logger.warn(`${model} failed with status ${String(error.status ?? 'none')}`);
-        lastError = error;
+        errors.push(error);
       }
     }
-    throw lastError;
+    const other = errors.find((error) => asLimitError(error) === null);
+    throw other ?? asLimitError(errors[0]) ?? new Error('No model was asked');
   }
 }
 

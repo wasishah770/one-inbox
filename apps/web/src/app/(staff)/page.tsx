@@ -23,9 +23,10 @@ import { Tag } from '@/components/tag';
 import { SearchNote, Toolbar } from '@/components/toolbar';
 import { currentStaff, readApi } from '@/lib/api';
 import { SHORT_NAMES } from '@/lib/departments';
-import { CHANNEL_LABELS, senderLabel, shortTime } from '@/lib/format';
+import { CHANNEL_LABELS, formatTime, senderLabel, shortTime } from '@/lib/format';
 import { lastPage } from '@/lib/pages';
 import { queryOf } from '@/lib/query';
+import { isReading } from '@/lib/reading';
 
 export const metadata: Metadata = { title: 'Inbox' };
 
@@ -42,7 +43,7 @@ export default async function InboxPage({
   // A search looks everywhere.
   const stage = q === undefined ? (parsed.data.stage ?? 'TO_DO') : undefined;
 
-  const [staff, { stages, waiting }, { items, total }] = await Promise.all([
+  const [staff, { stages, waiting, aiPausedUntil }, { items, total }] = await Promise.all([
     currentStaff(),
     readApi<InboxOverview>(`overview${queryOf({ department })}`),
     readApi<MessagePage>(`messages${queryOf({ stage, department, q, page, limit })}`),
@@ -103,7 +104,14 @@ export default async function InboxPage({
         q={q}
       />
       {q !== undefined && <SearchNote q={q} clear={`/${queryOf({ department })}`} />}
-      {stage === 'TO_DO' && unread.length > 0 && (
+      {aiPausedUntil !== null && (
+        <p role="status" className="mb-4 rounded-[6px] bg-marker/25 px-4 py-3">
+          <strong>The free AI requests are used up for now.</strong> New messages are saved and wait
+          here. The AI goes on reading after {formatTime(aiPausedUntil)}. Everything else works, and
+          you can fill in records by hand.
+        </p>
+      )}
+      {stage === 'TO_DO' && unread.length > 0 && aiPausedUntil === null && (
         <div className="mb-4">
           <ReadButton
             messageIds={unread.map(({ id }) => id)}
@@ -140,10 +148,6 @@ const COLUMNS: readonly Column[] = [
   { label: 'Status', className: 'w-[124px] md:w-[150px]' },
   { label: 'Received', className: 'max-md:hidden w-[95px]' },
 ];
-
-function isReading({ queued, status }: MessageSummary): boolean {
-  return queued || status === 'PROCESSING';
-}
 
 function MessageRow({
   message,
@@ -195,7 +199,13 @@ function MessageRow({
       <td>
         <Tag
           state={isReading(message) ? 'PROCESSING' : message.status}
-          text={message.status === 'COMPLETED' ? outcome(message) : undefined}
+          text={
+            message.pausedUntil !== null
+              ? 'Waits for the AI'
+              : message.status === 'COMPLETED'
+                ? outcome(message)
+                : undefined
+          }
         />
       </td>
       <td className="whitespace-nowrap text-pencil max-md:hidden">

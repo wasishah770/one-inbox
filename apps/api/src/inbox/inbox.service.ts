@@ -36,7 +36,7 @@ import { FileStorage } from '../files/file-storage.js';
 import { detectFileType, type FileType } from '../files/file-type.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { JobWorker } from '../jobs/job-worker.service.js';
-import { countOpenJobs } from '../jobs/open-jobs.js';
+import { AI_LIMIT, aiPausedUntil, countOpenJobs } from '../jobs/open-jobs.js';
 import { readHistory } from './history.js';
 import {
   messagesInStage,
@@ -133,7 +133,8 @@ export class InboxService {
   ): Promise<InboxOverview> {
     const chosen = requestedDepartment(staff, requested);
     const department = chosen ?? departmentScope(staff);
-    const [rows, ...counts] = await Promise.all([
+    const [pausedUntil, rows, ...counts] = await Promise.all([
+      aiPausedUntil(this.prisma),
       this.prisma.draft.groupBy({
         by: ['department'],
         where: { status: { in: ['PENDING_REVIEW', 'NEEDS_INFO'] }, ...visibleDrafts(staff) },
@@ -154,7 +155,7 @@ export class InboxService {
         rows.find(({ department }) => department === code)?._count ?? 0,
       ]),
     ) as InboxOverview['waiting'];
-    return { stages, waiting };
+    return { stages, waiting, aiPausedUntil: pausedUntil?.toISOString() ?? null };
   }
 
   async list(
@@ -187,8 +188,7 @@ export class InboxService {
       this.prisma,
       rows.map(({ id }) => id),
     );
-    // Someone is waiting for these. On Vercel nothing else may be left to pick them up.
-    if (queued.size > 0) this.worker.kick();
+    this.wakeFor(queued);
     const items = rows.map((row) => ({
       id: row.id,
       channel: row.channel,
@@ -200,6 +200,7 @@ export class InboxService {
       receivedAt: row.receivedAt.toISOString(),
       status: statusFor(staff, row),
       queued: queued.has(row.id),
+      pausedUntil: queued.get(row.id)?.toISOString() ?? null,
       attachmentCount: row.attachments.length,
       drafts: row.drafts.map(({ id, department, recordType, summary, payload, status }) => ({
         id,
@@ -228,15 +229,16 @@ export class InboxService {
       },
     });
     if (row === null) throw new NotFoundException('Message not found');
-    const queued = (await countOpenJobs(this.prisma, id)) > 0;
-    if (queued) this.worker.kick();
+    const queued = await findQueued(this.prisma, [id]);
+    this.wakeFor(queued);
     return {
       id: row.id,
       channel: row.channel,
       senderName: row.senderName,
       senderPhone: row.senderPhone,
       senderEmail: row.senderEmail,
-      queued,
+      queued: queued.has(id),
+      pausedUntil: queued.get(id)?.toISOString() ?? null,
       body: row.body,
       receivedAt: row.receivedAt.toISOString(),
       status: statusFor(staff, row),
@@ -316,6 +318,11 @@ export class InboxService {
     };
   }
 
+  /** Someone is waiting for these. On Vercel nothing else may be left to pick them up. */
+  private wakeFor(queued: Queued): void {
+    if ([...queued.values()].includes(null)) this.worker.kick();
+  }
+
   private async findDuplicate(message: CreateMessage): Promise<MessageReceipt | null> {
     if (message.externalId === undefined) return null;
     const row = await this.prisma.message.findFirst({
@@ -333,8 +340,11 @@ async function enqueue(tx: Prisma.TransactionClient, messageId: string): Promise
   const earlier = await tx.job.count({
     where: { payload: { path: ['messageId'], equals: messageId } },
   });
+  // While the AI has no allowance left, a new message joins the ones that wait for it.
+  const pausedUntil = await aiPausedUntil(tx);
   await tx.job.create({
     data: {
+      ...(pausedUntil === null ? {} : { runAfter: pausedUntil, lastError: AI_LIMIT }),
       type: 'PROCESS_MESSAGE',
       payload: { messageId },
       dedupeKey: `PROCESS_MESSAGE:${messageId}:${String(earlier + 1)}`,
@@ -342,14 +352,17 @@ async function enqueue(tx: Prisma.TransactionClient, messageId: string): Promise
   });
 }
 
-async function findQueued(
-  db: PrismaService,
-  messageIds: readonly string[],
-): Promise<ReadonlySet<string>> {
-  const rows = await db.$queryRaw<{ id: string }[]>`
-    SELECT payload ->> 'messageId' AS id FROM jobs
+/** Messages that wait for the AI, with the time until which its used-up allowance stops them. */
+type Queued = ReadonlyMap<string, Date | null>;
+
+async function findQueued(db: PrismaService, messageIds: readonly string[]): Promise<Queued> {
+  const rows = await db.$queryRaw<{ id: string; pausedUntil: Date | null }[]>`
+    SELECT payload ->> 'messageId' AS id,
+           CASE WHEN status = 'PENDING' AND last_error = ${AI_LIMIT} AND run_after > now()
+                THEN run_after END AS "pausedUntil"
+      FROM jobs
      WHERE status IN ('PENDING', 'RUNNING') AND payload ->> 'messageId' = ANY(${messageIds})`;
-  return new Set(rows.map(({ id }) => id));
+  return new Map(rows.map(({ id, pausedUntil }) => [id, pausedUntil]));
 }
 
 /** A message nobody has read belongs to no department yet, so choosing one leaves it out. */

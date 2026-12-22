@@ -5,6 +5,7 @@ const SENTENCES: Readonly<Record<string, (what: string) => string>> = {
   'message.reply_added': () => 'added an answer from the sender',
   'message.dismissed': () => 'closed the message without a record',
   'message.processing_failed': () => 'could not read the message',
+  'message.ai_limit_reached': () => 'had no free requests left and will try again later',
   'drafts.proposed': () => 'read the message and wrote a draft',
   'draft.answer_filled': (what) => `used the answer for the ${what}`,
   'draft.created': (what) => `wrote the ${what} by hand`,

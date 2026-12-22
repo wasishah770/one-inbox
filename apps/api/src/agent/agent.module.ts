@@ -5,6 +5,7 @@ import type { AppEnv } from '../config/env.js';
 import { FilesModule } from '../files/files.module.js';
 import { LookupModule } from '../lookup/lookup.module.js';
 import { AgentService } from './agent.service.js';
+import { withoutLongWaits } from './ai-limit.js';
 import { AttachmentReader } from './attachment-reader.service.js';
 import { ChatModel } from './chat-model.js';
 import { GroqChatModel } from './groq-chat-model.js';
@@ -19,7 +20,12 @@ import { MessageProcessor } from './message-processor.service.js';
       provide: Groq,
       inject: [APP_ENV],
       useFactory: (env: AppEnv) =>
-        new Groq({ apiKey: env.groqApiKey, timeout: 60_000, maxRetries: 2 }),
+        new Groq({
+          apiKey: env.groqApiKey,
+          timeout: 60_000,
+          maxRetries: 2,
+          fetch: withoutLongWaits(fetch),
+        }),
     },
     {
       provide: ChatModel,

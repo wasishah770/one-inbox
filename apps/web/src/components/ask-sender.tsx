@@ -22,11 +22,13 @@ export function AskSender({ draft }: { draft: DraftView }) {
     setNote(null);
     void run(
       () => send<ReplyResult>('POST', `drafts/${draft.id}/reply`, { version: draft.version, text }),
-      ({ read, stillMissing }) => {
+      ({ read, aiLimited, stillMissing }) => {
         setText('');
         if (!read) {
           setNote(
-            'The answer is saved, but the AI could not use it. Please fill in the details by hand.',
+            aiLimited
+              ? 'The answer is saved, but the free AI requests are used up for now. Please fill in the details by hand.'
+              : 'The answer is saved, but the AI could not use it. Please fill in the details by hand.',
           );
         } else if (stillMissing > 0) {
           setNote('The answer is saved. Some details are still missing.');

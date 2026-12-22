@@ -3,10 +3,17 @@ import { z } from 'zod';
 import { MessageProcessor } from '../agent/message-processor.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { BackgroundTime } from './background-time.js';
+import { AI_LIMIT } from './open-jobs.js';
 
 const STALE_AFTER = '15 minutes';
 const RETRY_DELAYS_MS = [30_000, 120_000];
 const DATABASE_RETRY_MS = 30_000;
+/**
+ * How long to wait when the allowance of the AI service is used up. Groq gives requests back one by
+ * one, about four an hour on the free plan. One message needs several, so asking sooner would only
+ * use them up again.
+ */
+const AI_LIMIT_PAUSE_MS = 60 * 60 * 1000;
 /** Reading a message must not start when less time than this is left. */
 const TIME_FOR_ONE_JOB_MS = 100_000;
 
@@ -89,7 +96,7 @@ export class JobWorker implements OnApplicationShutdown {
           WHERE (status = 'PENDING' AND run_after <= now())
              OR (status = 'RUNNING' AND attempts < max_attempts
                  AND locked_at < now() - ${STALE_AFTER}::interval)
-          ORDER BY run_after
+          ORDER BY run_after, created_at
           LIMIT 1
           FOR UPDATE SKIP LOCKED)
       RETURNING id, payload, attempts, max_attempts AS "maxAttempts"`;
@@ -101,18 +108,23 @@ export class JobWorker implements OnApplicationShutdown {
     const isLastAttempt = job.attempts >= job.maxAttempts;
     const result = await this.processor.process(messageId, { isLastAttempt });
 
+    if (result === 'limited') {
+      await this.pause(job, messageId);
+      return true;
+    }
     if (result === 'failed' && !isLastAttempt) {
       const delay = RETRY_DELAYS_MS[job.attempts - 1] ?? RETRY_DELAYS_MS.at(-1) ?? 0;
       await this.prisma.$transaction([
         this.prisma.job.update({
           where: { id: job.id },
-          data: { status: 'PENDING', lockedAt: null, runAfter: new Date(Date.now() + delay) },
+          data: {
+            status: 'PENDING',
+            lockedAt: null,
+            lastError: null,
+            runAfter: new Date(Date.now() + delay),
+          },
         }),
-        // Not final yet, so staff should not see it as failed.
-        this.prisma.message.updateMany({
-          where: { id: messageId, status: 'FAILED' },
-          data: { status: 'RECEIVED' },
-        }),
+        this.notFailedYet(messageId),
       ]);
       return true;
     }
@@ -122,6 +134,32 @@ export class JobWorker implements OnApplicationShutdown {
       data: { status: failed ? 'FAILED' : 'SUCCEEDED', lockedAt: null },
     });
     return true;
+  }
+
+  /** Lets every waiting message wait until the AI service has some allowance again. */
+  private async pause(job: ClaimedJob, messageId: string): Promise<void> {
+    const later = { lastError: AI_LIMIT, runAfter: new Date(Date.now() + AI_LIMIT_PAUSE_MS) };
+    this.logger.warn('The allowance of the AI service is used up; reading goes on in an hour');
+    await this.prisma.$transaction([
+      this.prisma.job.update({
+        where: { id: job.id },
+        // The message is not to blame, so this does not count as an attempt.
+        data: { ...later, status: 'PENDING', lockedAt: null, attempts: job.attempts - 1 },
+      }),
+      this.prisma.job.updateMany({
+        where: { status: 'PENDING', runAfter: { lt: later.runAfter } },
+        data: later,
+      }),
+      this.notFailedYet(messageId),
+    ]);
+  }
+
+  /** The message will be tried again, so staff should not see it as failed. */
+  private notFailedYet(messageId: string) {
+    return this.prisma.message.updateMany({
+      where: { id: messageId, status: 'FAILED' },
+      data: { status: 'RECEIVED' },
+    });
   }
 
   /** Jobs whose process died during the last allowed attempt. */

@@ -12,6 +12,7 @@ import type {
 } from '@one-inbox/shared';
 import request from 'supertest';
 import { afterEach, afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AiLimitError } from '../../src/agent/ai-limit.js';
 import { ChatModel } from '../../src/agent/chat-model.js';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
@@ -445,7 +446,7 @@ describe('reply', () => {
       version: 1,
       text: 'Bilal Ahmed',
     }).expect(200);
-    expect(response.body).toEqual({ read: true, stillMissing: 0 });
+    expect(response.body).toEqual({ read: true, aiLimited: false, stillMissing: 0 });
     expect(model.seen.at(-1)).toContain('Client ka naam?');
 
     const after = await load(message.id);
@@ -467,10 +468,19 @@ describe('reply', () => {
     const message = await incomplete();
     const { id } = first(message);
     const response = await post(sales, `drafts/${id}/reply`, { version: 1, text: 'Bilal' });
-    expect(response.body).toEqual({ read: false, stillMissing: 1 });
+    expect(response.body).toEqual({ read: false, aiLimited: false, stillMissing: 1 });
     const after = await load(message.id);
     expect(after.replies).toHaveLength(1);
     expect(first(after)).toMatchObject({ status: 'NEEDS_INFO', version: 1 });
+  });
+
+  it('says so when the allowance of the AI is used up', async () => {
+    const { id } = first(await incomplete());
+    const usual = model.failure;
+    model.failure = new AiLimitError('100 requests per day');
+    const response = await post(sales, `drafts/${id}/reply`, { version: 1, text: 'Bilal' });
+    model.failure = usual;
+    expect(response.body).toEqual({ read: false, aiLimited: true, stillMissing: 1 });
   });
 
   it('refuses an empty answer, another department, and a decided draft', async () => {

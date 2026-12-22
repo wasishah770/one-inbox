@@ -96,6 +96,8 @@ export type Reply = z.output<typeof ReplySchema>;
 export interface ReplyResult {
   /** False if the AI could not read the answer. It is stored either way. */
   readonly read: boolean;
+  /** True if the reason is that the allowance of the AI service is used up. */
+  readonly aiLimited: boolean;
   readonly stillMissing: number;
 }
 

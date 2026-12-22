@@ -3,6 +3,7 @@ import { RECORD_PAYLOAD_SCHEMAS, type Proposal } from '@one-inbox/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Attachment, Draft, Message, Prisma } from '../generated/prisma/client.js';
 import { LookupService } from '../lookup/lookup.service.js';
+import { AiLimitError } from './ai-limit.js';
 import { AttachmentReader } from './attachment-reader.service.js';
 import { AgentService, RunLog, type AgentInput } from './agent.service.js';
 import {
@@ -18,10 +19,11 @@ const MAX_TEXT_LENGTH = 6_000;
 
 /**
  * - failed: worth trying again, for example because the AI service was unavailable
+ * - limited: the allowance of the AI service is used up, so only waiting helps
  * - unprocessable: trying again cannot help
  * - skipped: already processed, or being processed elsewhere
  */
-export type ProcessResult = 'processed' | 'failed' | 'unprocessable' | 'skipped';
+export type ProcessResult = 'processed' | 'failed' | 'limited' | 'unprocessable' | 'skipped';
 
 class UnprocessableMessageError extends Error {}
 
@@ -93,15 +95,17 @@ export class MessageProcessor {
         error instanceof Error ? error.stack : undefined,
       );
       await this.saveFailure(messageId, run.id, error, log);
+      if (error instanceof AiLimitError) return 'limited';
       return error instanceof UnprocessableMessageError ? 'unprocessable' : 'failed';
     }
   }
 
   /**
    * Reads the sender's answer together with the original message, and returns the draft with its
-   * empty details filled in. Returns null when the AI is unavailable or finds nothing that fits.
+   * empty details filled in. Returns null when the AI is unavailable or finds nothing that fits,
+   * and 'limited' when its allowance is used up.
    */
-  async readReply(draft: Draft, answer: string): Promise<CheckedDraft | null> {
+  async readReply(draft: Draft, answer: string): Promise<CheckedDraft | 'limited' | null> {
     const { messageId, recordType } = draft;
     const log = new RunLog();
     const run = await this.prisma.agentRun.create({ data: { messageId, model: '' } });
@@ -148,7 +152,7 @@ export class MessageProcessor {
         where: { id: run.id },
         data: { ...runDetails(log), status: 'FAILED', error: describeError(error) },
       });
-      return null;
+      return error instanceof AiLimitError ? 'limited' : null;
     }
   }
 
@@ -204,7 +208,10 @@ export class MessageProcessor {
       this.prisma.auditLog.create({
         data: {
           actorType: 'SYSTEM',
-          action: 'message.processing_failed',
+          action:
+            error instanceof AiLimitError
+              ? 'message.ai_limit_reached'
+              : 'message.processing_failed',
           entityType: 'message',
           entityId: messageId,
           data: { agentRunId: runId },
