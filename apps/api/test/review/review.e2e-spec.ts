@@ -588,6 +588,21 @@ describe('records', () => {
     expect((await list(sales, 'q=A-118')).counts.CANCELLED).toBe(1);
   });
 
+  it('are read page by page, with the total of the chosen status', async () => {
+    const older = await approved();
+    const note = 'Client backed out';
+    await post(sales, `records/${older.id}/close`, { outcome: 'CANCELLED', note }).expect(204);
+    const newer = await approved();
+    const [one, two] = [await list(sales, 'limit=1'), await list(sales, 'limit=1&page=2')];
+    expect([one, two].map(({ items }) => items.map(({ id }) => id))).toEqual([
+      [newer.id],
+      [older.id],
+    ]);
+    expect(one.total).toBe(one.counts.OPEN + one.counts.DONE + one.counts.CANCELLED);
+    const open = await list(sales, 'status=OPEN&limit=1');
+    expect(open.total).toBe(open.counts.OPEN);
+  });
+
   it('is closed once when two people close it together', async () => {
     const { id } = await approved();
     const results = await Promise.all([

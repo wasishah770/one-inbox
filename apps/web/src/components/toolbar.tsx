@@ -12,14 +12,14 @@ export interface Tab {
   readonly count?: number;
 }
 
-/** The tabs of a list, and the two ways to narrow it: a department and a search. */
+/** The tabs of a table and its search. A page without its own department filter gets one here. */
 export function Toolbar({
   path,
   param,
   tabs,
   current,
   department,
-  chooseDepartment,
+  chooseDepartment = false,
   q,
 }: {
   path: '/' | '/records';
@@ -29,7 +29,7 @@ export function Toolbar({
   /** Undefined during a search, which looks in all tabs. */
   current: string | undefined;
   department: Department | undefined;
-  chooseDepartment: boolean;
+  chooseDepartment?: boolean;
   q: string | undefined;
 }) {
   return (
@@ -49,6 +49,9 @@ export function Toolbar({
       </nav>
       <Form action={path} role="search" className="flex gap-3 max-sm:w-full">
         {current !== undefined && <input type="hidden" name={param} value={current} />}
+        {!chooseDepartment && department !== undefined && (
+          <input type="hidden" name="department" value={department} />
+        )}
         {chooseDepartment && (
           <select
             name="department"

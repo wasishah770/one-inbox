@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEPARTMENT_CODES, DepartmentSchema, type Department } from './departments.js';
+import { pagingFields, type Page } from './paging.js';
 import {
   RECORD_PAYLOAD_SCHEMAS,
   RECORD_TYPES,
@@ -167,8 +168,7 @@ export const ListRecordsSchema = z.strictObject({
     .optional()
     .transform((value) => (value === '' ? undefined : value)),
   department: DepartmentSchema.optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-  cursor: z.uuid().optional(),
+  ...pagingFields,
 });
 export type ListRecords = z.output<typeof ListRecordsSchema>;
 
@@ -194,9 +194,7 @@ export interface RecordDetail extends RecordView {
   readonly closeNote: string | null;
 }
 
-export interface RecordPage {
+export interface RecordPage extends Page<RecordView> {
   /** Records per status, for the same department and search. */
   readonly counts: Readonly<Record<RecordStatus, number>>;
-  readonly items: readonly RecordView[];
-  readonly nextCursor: string | null;
 }

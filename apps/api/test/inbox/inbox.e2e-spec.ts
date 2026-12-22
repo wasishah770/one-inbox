@@ -329,8 +329,12 @@ describe('GET /v1/messages', () => {
 
     const first = await page('stage=TO_DO&q=paged&limit=2');
     expect(first.items.map(({ id }) => id)).toEqual(ids.slice(0, 2));
-    const second = await page(`stage=TO_DO&q=paged&limit=2&cursor=${first.nextCursor ?? ''}`);
-    expect(second).toMatchObject({ items: [{ id: ids[2] }], nextCursor: null });
+    expect(first.total).toBe(3);
+    const second = await page('stage=TO_DO&q=paged&limit=2&page=2');
+    expect(second).toMatchObject({ items: [{ id: ids[2] }], total: 3 });
+    // Someone may still have an address open whose page no longer exists.
+    expect(await page('stage=TO_DO&q=paged&limit=2&page=9')).toEqual({ items: [], total: 3 });
+    await http().get('/v1/messages?page=0').expect(400);
     expect((await page('stage=TO_DO&department=SALES')).items).toEqual([]);
   });
 

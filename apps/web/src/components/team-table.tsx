@@ -8,16 +8,33 @@ import {
   type TeamMember,
 } from '@one-inbox/shared';
 import { useRouter } from 'next/navigation';
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { formatTime } from '@/lib/format';
 import { send } from '@/lib/send';
 import { CopyButton } from './copy-button';
 import { Problem } from './problem';
+import { Table, type Column } from './table';
 import { Tag } from './tag';
 import { useAction } from './use-action';
 
+const COLUMNS: readonly Column[] = [
+  { label: 'Name' },
+  { label: 'Email', className: 'max-md:hidden' },
+  { label: 'Works with' },
+  { label: 'Status', className: 'w-[124px] md:w-[160px]' },
+  { label: 'Last login', className: 'max-lg:hidden w-[140px]' },
+];
+
 /** The accounts of all staff. Only admins get here. */
-export function TeamTable({ members, ownId }: { members: readonly TeamMember[]; ownId: string }) {
+export function TeamTable({
+  members,
+  ownId,
+  footer,
+}: {
+  members: readonly TeamMember[];
+  ownId: string;
+  footer: ReactNode;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [opened, setOpened] = useState<TeamMember | 'new' | null>(null);
 
@@ -39,29 +56,36 @@ export function TeamTable({ members, ownId }: { members: readonly TeamMember[]; 
         </button>
       </div>
 
-      <ul className="sheet mt-5 divide-y divide-line">
-        {members.map((member) => (
-          <li key={member.id}>
-            <button
-              type="button"
-              aria-label={`Change ${member.fullName}`}
-              onClick={() => open(member)}
-              className="grid w-full items-center gap-x-6 gap-y-1 px-4 py-4 text-left hover:bg-ink/[0.035] sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_130px_60px]"
-            >
-              <span>
-                <span className="block font-semibold">
+      <div className="mt-5">
+        <Table label="Team" columns={COLUMNS} empty="Nobody is here yet." footer={footer}>
+          {members.map((member) => (
+            <tr key={member.id}>
+              <td>
+                <button
+                  type="button"
+                  aria-label={`Change ${member.fullName}`}
+                  onClick={() => open(member)}
+                  className="row-link text-left font-semibold"
+                >
                   {member.fullName}
                   {member.id === ownId && ' (you)'}
+                </button>
+                <span className="block text-sm break-all text-pencil md:hidden">
+                  {member.email}
                 </span>
-                <span className="block text-sm break-all text-pencil">{member.email}</span>
-              </span>
-              <span>{accessLabel(member.department)}</span>
-              <span>{member.state !== 'ACTIVE' && <Tag state={member.state} />}</span>
-              <span className="text-link max-md:hidden">Change</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+              </td>
+              <td className="break-all max-md:hidden">{member.email}</td>
+              <td>{accessLabel(member.department)}</td>
+              <td>
+                <Tag state={member.state} />
+              </td>
+              <td className="whitespace-nowrap text-pencil max-lg:hidden">
+                {member.lastLoginAt === null ? 'Never' : formatTime(member.lastLoginAt)}
+              </td>
+            </tr>
+          ))}
+        </Table>
+      </div>
 
       <dialog
         ref={dialog}

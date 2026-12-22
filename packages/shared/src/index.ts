@@ -46,6 +46,7 @@ export {
   type ReplyView,
   type Stage,
 } from './inbox.js';
+export { PAGE_SIZE, type Page } from './paging.js';
 export {
   ApproveDraftSchema,
   canReview,

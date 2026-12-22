@@ -21,6 +21,11 @@ describe('CreateMessageSchema', () => {
 
 describe('ListMessagesSchema', () => {
   it('reads numbers from the query string and limits the page size', () => {
+    expect(ListMessagesSchema.parse({})).toEqual({ page: 1, limit: 10 });
+    expect(ListMessagesSchema.parse({ page: '3' }).page).toBe(3);
+    for (const page of ['0', '-1', '1.5', 'x', '1000000000000']) {
+      expect(ListMessagesSchema.safeParse({ page }).success, page).toBe(false);
+    }
     expect(ListMessagesSchema.parse({ limit: '10' }).limit).toBe(10);
     expect(ListMessagesSchema.safeParse({ limit: '1000' }).success).toBe(false);
   });

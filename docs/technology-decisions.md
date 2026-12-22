@@ -100,7 +100,7 @@ The final list of packages per workspace will be set during scaffolding. Anythin
 ### three 0.187.0: the 3D scale model
 
 - **Docs:** https://threejs.org/docs/ · MIT license, no runtime dependencies.
-- **Use:** the model of the society on the login page. The working screens have no 3D, so that they stay simple. It is loaded after the page, so the forms and links work before it arrives and without it (no WebGL). Everything is built from code: there are no model files, and no extra React 3D library.
+- **Use:** the model of the society on the login page, and the department buildings above the inbox, which admins click to filter it (other staff see their own). The inbox scene draws only while something moves. It is loaded after the page, so the forms and links work before it arrives and without it (no WebGL). Everything is built from code: there are no model files, and no extra React 3D library.
 - **Care for the device:** with "reduce motion" switched on, the model stands still. The inbox model draws only while something moves.
 
 ### NestJS 12.7.4 (@nestjs/cli 12.0.15)
@@ -420,6 +420,7 @@ Everything else in the stack is open-source software with no service fees: Node.
 13. **Realtime:** a page that waits for the agent refetches every 2.5 seconds. Changed from SSE in phase 5: an agent run takes seconds, and an open connection per page would use up function time on Vercel.
     Staff login uses sessions in the database: a random token in an HttpOnly, SameSite=Lax cookie, stored only as a SHA-256 hash, valid for 12 hours. Passwords are hashed with scrypt from Node's own crypto module, so no login library or service is needed.
     Accounts are created by admins, not by sign-up, because the inbox holds residents' data. The person gets a password link that works once and for three days; only its hash is stored, and the secret stands after the `#` in the address, so it does not reach server logs. The link is sent by email through any SMTP account (added on 22 Dec 2026, when the owner provided one), with `nodemailer`. The app requires encryption before it logs in to the mail server, and logs only error codes. The admin also sees the link, because an email can fail or end up in spam. The address in the link comes from `WEB_URL`, never from the request, so nobody can make the app send a link to another website. Without an SMTP account the admin passes the link on.
+    Lists are read by page number and return the total number of rows, so the tables can show "1–10 of 43" and link to every page. Cursors would be faster for very long lists, but cannot do either, and the inbox of one society is small enough.
 14. ~~Claude API account~~: **not needed.** The owner chose the Groq free tier for the agent, vision and speech-to-text (§2 "Groq").
 15. ~~Speech-to-text~~: **approved.** Groq Whisper large-v3. `GROQ_API_KEY` goes only in a git-ignored `.env` and in Vercel environment variables.
 16. **Docker Compose** for local runs (required by the brief). Production stays on Vercel.

@@ -65,6 +65,55 @@
     background: var(--color-card);
   }
 
+  .table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }
+  .table th {
+    padding: 11px 12px;
+    border-bottom: 1px solid var(--color-kerb);
+    background: #eeede8;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .table td {
+    padding: 13px 12px;
+    vertical-align: top;
+  }
+  .table tbody tr {
+    position: relative;
+  }
+  .table tbody tr + tr {
+    border-top: 1px solid var(--color-line);
+  }
+  .table tbody tr:has(.row-link):hover {
+    background: rgb(28 27 24 / 0.035);
+  }
+  .table :is(th, td):first-child {
+    padding-left: 20px;
+  }
+  .table :is(th, td):last-child {
+    padding-right: 20px;
+  }
+  @media (width < 640px) {
+    .table :is(th, td) {
+      padding-inline: 8px;
+    }
+    .table :is(th, td):first-child {
+      padding-left: 14px;
+    }
+    .table :is(th, td):last-child {
+      padding-right: 14px;
+    }
+  }
+  .row-link::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
+
   .block-button {
     display: inline-flex;
     min-height: 44px;

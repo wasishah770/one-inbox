@@ -159,33 +159,35 @@ export class InboxService {
 
   async list(
     staff: StaffView,
-    { stage, department: requested, q, limit, cursor }: ListMessages,
+    { stage, department: requested, q, page, limit }: ListMessages,
   ): Promise<MessagePage> {
     const department = requestedDepartment(staff, requested);
-    const rows = await this.prisma.message.findMany({
-      where: {
-        AND: [
-          visibleMessages(staff),
-          stage === undefined ? {} : messagesInStage(department ?? departmentScope(staff), stage),
-          withDraftFor(department),
-          q === undefined ? {} : matching(staff, q),
-        ],
-      },
-      orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
-      // One extra row tells whether there is another page.
-      take: limit + 1,
-      ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
-      include: {
-        attachments: { select: { extractedText: true }, orderBy: { createdAt: 'asc' } },
-        drafts: { where: visibleDrafts(staff), orderBy: { id: 'asc' } },
-      },
-    });
-    const shown = rows.slice(0, limit);
+    const where: Prisma.MessageWhereInput = {
+      AND: [
+        visibleMessages(staff),
+        stage === undefined ? {} : messagesInStage(department ?? departmentScope(staff), stage),
+        withDraftFor(department),
+        q === undefined ? {} : matching(staff, q),
+      ],
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.message.count({ where }),
+      this.prisma.message.findMany({
+        where,
+        orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          attachments: { select: { extractedText: true }, orderBy: { createdAt: 'asc' } },
+          drafts: { where: visibleDrafts(staff), orderBy: { id: 'asc' } },
+        },
+      }),
+    ]);
     const queued = await findQueued(
       this.prisma,
-      shown.map(({ id }) => id),
+      rows.map(({ id }) => id),
     );
-    const items = shown.map((row) => ({
+    const items = rows.map((row) => ({
       id: row.id,
       channel: row.channel,
       senderName: row.senderName,
@@ -206,7 +208,7 @@ export class InboxService {
         plotCode: RECORD_PAYLOAD_SCHEMAS[recordType].parse(payload).plotCode,
       })),
     }));
-    return { items, nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null };
+    return { items, total };
   }
 
   async get(staff: StaffView, id: string): Promise<MessageDetail> {

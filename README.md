@@ -4,7 +4,7 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 
 ![The login page: a scale model of the housing society](docs/images/login.jpg)
 
-![The inbox: one list of messages, with what each one needs](docs/images/inbox.jpg)
+![The inbox: the departments with their waiting letters, and a table of messages](docs/images/inbox.jpg)
 
 ## Status
 
@@ -77,6 +77,8 @@ Press `Ctrl+C` to stop the app. `docker compose stop` stops the database and kee
 2. **Check:** open a message. The original is on the left, the prepared record on the right.
 3. **Decide:** press **Approve**, **Edit** or **Reject**. An approved record gets a number such as `SAL-000001` and appears under **Records**, where you mark it as done.
 
+An admin sees a building for each department, with a pile of letters for the drafts that wait there. Click a building to see only its messages. Other staff see their own building. Every table shows ten rows a page.
+
 With **New message** you can add a text, record a voice note, or upload photos.
 
 | Situation                        | What to do                                                                                                         |
@@ -140,7 +142,7 @@ curl -b cookies.txt -F "channel=WHATSAPP" -F "body=Salam, A-133 ki slip" -F "fil
 | `POST /v1/auth/logout`            | Log out                                                                   |
 | `GET /v1/auth/me`                 | The logged-in staff member                                                |
 | `POST /v1/messages`               | Receive a message, with up to four files (4 MB together)                  |
-| `GET /v1/messages`                | List messages. Filters: `stage`, `department`, `q`, `limit`, `cursor`     |
+| `GET /v1/messages`                | List messages. Filters: `stage`, `department`, `q`, `page`, `limit`       |
 | `GET /v1/messages/:id`            | One message with its files, drafts, warnings and lookups                  |
 | `POST /v1/messages/:id/process`   | Process a failed message again, or a sample message                       |
 | `GET /v1/attachments/:id/content` | The original voice note or image                                          |
@@ -152,7 +154,7 @@ curl -b cookies.txt -F "channel=WHATSAPP" -F "body=Salam, A-133 ki slip" -F "fil
 | `POST /v1/drafts/:id/reply`       | Store the sender's answer and fill the empty details from it              |
 | `POST /v1/messages/:id/drafts`    | Add a draft written by hand                                               |
 | `POST /v1/messages/:id/dismiss`   | Close a message that needs no record                                      |
-| `GET /v1/records`                 | Approved records. Filters: `status`, `department`, `q`, `limit`, `cursor` |
+| `GET /v1/records`                 | Approved records. Filters: `status`, `department`, `q`, `page`, `limit`   |
 | `GET /v1/records/:id`             | One record with all its details                                           |
 | `POST /v1/records/:id/close`      | Mark a record as done, or cancel it with a reason                         |
 | `POST /v1/records/:id/reopen`     | Put a record that was done back to work                                   |

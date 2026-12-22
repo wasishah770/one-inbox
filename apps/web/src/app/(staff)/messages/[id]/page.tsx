@@ -21,7 +21,7 @@ export default async function MessagePage({ params }: { params: Promise<{ id: st
   const [message, staff, waiting] = await Promise.all([
     readApi<MessageDetail>(`messages/${encodeURIComponent(id)}`),
     currentStaff(),
-    readApi<MessagePageData>('messages?stage=TO_DO'),
+    readApi<MessagePageData>('messages?stage=TO_DO&limit=25'),
   ]);
   const reading = message.queued || message.status === 'PROCESSING';
   const next = waiting.items.find(({ id, drafts }) => id !== message.id && drafts.length > 0);

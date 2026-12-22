@@ -35,7 +35,7 @@ export class RecordsService {
 
   async list(
     staff: StaffView,
-    { department: requested, status, q, limit, cursor }: ListRecords,
+    { department: requested, status, q, page, limit }: ListRecords,
   ): Promise<RecordPage> {
     const department = requestedDepartment(staff, requested) ?? departmentScope(staff);
     const where: Prisma.DepartmentRecordWhereInput = {
@@ -46,8 +46,8 @@ export class RecordsService {
       this.prisma.departmentRecord.findMany({
         where: { ...where, ...(status === undefined ? {} : { status }) },
         orderBy: { serial: 'desc' },
-        take: limit + 1,
-        ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
+        skip: (page - 1) * limit,
+        take: limit,
         include: INCLUDE,
       }),
     ]);
@@ -57,8 +57,11 @@ export class RecordsService {
         groups.find((group) => group.status === code)?._count ?? 0,
       ]),
     ) as Record<(typeof RECORD_STATUSES)[number], number>;
-    const items = rows.slice(0, limit).map(toView);
-    return { counts, items, nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null };
+    const total =
+      status === undefined
+        ? Object.values(counts).reduce((sum, count) => sum + count, 0)
+        : counts[status];
+    return { counts, items: rows.map(toView), total };
   }
 
   async get(staff: StaffView, id: string): Promise<RecordDetail> {

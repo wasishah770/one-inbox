@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DepartmentSchema, type Department } from './departments.js';
+import { pagingFields, type Page } from './paging.js';
 import type { Proposal, RecordType } from './records.js';
 import type { RecordStatus } from './review.js';
 import { normalizePkPhone } from './text.js';
@@ -70,9 +71,7 @@ export const ListMessagesSchema = z.strictObject({
   /** Finds text in the message, its files, its drafts, and the sender's name or phone. */
   q: optionalText(100),
   department: DepartmentSchema.optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(25),
-  /** The nextCursor of the previous page. */
-  cursor: z.uuid().optional(),
+  ...pagingFields,
 });
 export type ListMessages = z.output<typeof ListMessagesSchema>;
 
@@ -99,10 +98,7 @@ export interface MessageSummary {
   readonly drafts: readonly DraftSummary[];
 }
 
-export interface MessagePage {
-  readonly items: readonly MessageSummary[];
-  readonly nextCursor: string | null;
-}
+export type MessagePage = Page<MessageSummary>;
 
 export const OverviewQuerySchema = z.strictObject({ department: DepartmentSchema.optional() });
 export type OverviewQuery = z.output<typeof OverviewQuerySchema>;
