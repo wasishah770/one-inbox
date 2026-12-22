@@ -3,3 +3,8 @@ pnpm-lock.yaml
 **/.next/
 **/coverage/
 **/src/generated/
+
+# Installed and updated by the Neon CLI
+.claude/skills/
+.mcp.json
+skills-lock.json

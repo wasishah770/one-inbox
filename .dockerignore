@@ -6,6 +6,8 @@
 .github
 .data
 .vercel
+.claude
+.neon
 docs
 **/node_modules
 **/dist

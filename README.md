@@ -6,18 +6,20 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 
 ![The inbox: the departments with their waiting letters, and a table of messages](docs/images/inbox.jpg)
 
+**Live demo:** https://one-inbox-web-ecru.vercel.app (ask the owner of this repository for the password)
+
 ## Status
 
-| Part                                                         | State                    |
-| ------------------------------------------------------------ | ------------------------ |
-| PostgreSQL schema, sample data, local database in Docker     | Done                     |
-| AI agent with lookup tools and checks                        | Done                     |
-| Inbox API with voice notes, images and background processing | Done                     |
-| Staff accounts, login, review screens and records            | Done                     |
-| MCP server for other AI applications                         | Done                     |
-| Accuracy test set                                            | Done                     |
-| Full Docker Compose for local runs                           | Done                     |
-| Online on Vercel                                             | Prepared, not online yet |
+| Part                                                         | State |
+| ------------------------------------------------------------ | ----- |
+| PostgreSQL schema, sample data, local database in Docker     | Done  |
+| AI agent with lookup tools and checks                        | Done  |
+| Inbox API with voice notes, images and background processing | Done  |
+| Staff accounts, login, review screens and records            | Done  |
+| MCP server for other AI applications                         | Done  |
+| Accuracy test set                                            | Done  |
+| Full Docker Compose for local runs                           | Done  |
+| Online on Vercel                                             | Done  |
 
 ## What you need
 
@@ -271,6 +273,8 @@ Run `pnpm db:online` again before every release that adds a migration. The conne
 **4. Limit the MCP server (if you use it)**
 
 In the API project, open **Firewall → Configure → New Rule**: if the request path equals `/mcp`, rate limit to 60 requests a minute for each IP address.
+
+**After that**, every push to `main` puts both projects online again. If it adds a migration, run `pnpm db:online` before you push.
 
 **What the free plans mean:** Vercel stops the app between visits. After a message arrives, reading it goes on in the background for at most five minutes. A message that did not fit is picked up when somebody opens the inbox, or by the daily job at 7:00 in Pakistan. After a quiet time the first page takes a few seconds, because the database wakes up.
 
