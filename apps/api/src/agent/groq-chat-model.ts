@@ -12,8 +12,8 @@ import { ChatModel, type DraftTurn, type LookupTurn, type Usage } from './chat-m
 // The free tier limits each model separately (100 requests a day, 8,000 tokens a minute), so the
 // two jobs use two models: the small one makes the several cheap lookup calls, the large one
 // writes the final draft. Each is the other's fallback.
-const LOOKUP_MODEL = 'openai/gpt-oss-20b';
-const DRAFT_MODEL = 'openai/gpt-oss-120b';
+export const LOOKUP_MODEL = 'openai/gpt-oss-20b';
+export const DRAFT_MODEL = 'openai/gpt-oss-120b';
 
 type Request = Omit<ChatCompletionCreateParamsNonStreaming, 'model'>;
 

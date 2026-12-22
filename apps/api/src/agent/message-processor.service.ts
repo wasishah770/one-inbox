@@ -73,8 +73,8 @@ export class MessageProcessor {
 
       const drafts: CheckedDraft[] = [];
       for (const record of output.records) {
-        const draft = await checkProposal(record, input, this.lookup);
-        if (output.containsInstructionsToSystem) {
+        const draft = await checkProposal(record, output.input, this.lookup);
+        if (output.ordersFound) {
           draft.warnings.unshift(INSTRUCTIONS_WARNING);
         }
         if (fullText.length > MAX_TEXT_LENGTH) {
@@ -128,7 +128,7 @@ export class MessageProcessor {
                 // Staff may have reworded the summary of a draft they changed.
                 summary: draft.version === 1 ? proposal.summary : draft.summary,
               } as Proposal,
-              input,
+              output.input,
               this.lookup,
             );
       await this.prisma.agentRun.update({
@@ -137,7 +137,7 @@ export class MessageProcessor {
       });
       if (filled === null) return null;
       const about = draft.warnings.filter((warning) => MESSAGE_WARNINGS.has(warning));
-      if (output.containsInstructionsToSystem) about.unshift(INSTRUCTIONS_WARNING);
+      if (output.ordersFound) about.unshift(INSTRUCTIONS_WARNING);
       return { ...filled, warnings: [...new Set([...about, ...filled.warnings])] };
     } catch (error) {
       this.logger.error(

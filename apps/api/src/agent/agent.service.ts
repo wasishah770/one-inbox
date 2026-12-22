@@ -26,6 +26,14 @@ export interface LookupStep {
   readonly result: unknown;
 }
 
+export interface AgentResult {
+  readonly records: AgentOutput['records'];
+  /** True if the message tried to give orders to this system. */
+  readonly ordersFound: boolean;
+  /** The message the records are based on: without those orders. */
+  readonly input: AgentInput;
+}
+
 /** Filled in as the run progresses, so a failed run still shows what happened. */
 export class RunLog {
   readonly lookups: LookupStep[] = [];
@@ -47,9 +55,17 @@ export class AgentService {
     private readonly lookup: LookupService,
   ) {}
 
-  async run(input: AgentInput, log: RunLog): Promise<AgentOutput> {
+  async run(input: AgentInput, log: RunLog): Promise<AgentResult> {
     await this.gatherFacts(input, log);
-    return this.writeDraft(input, log);
+    const { records, ordersToSystem } = await this.writeDraft(input, log);
+    const ordersFound = ordersToSystem.length > 0;
+
+    // A model that recognises an order can still be swayed by it, for example copy a false amount.
+    // So the records are written again from a message that no longer contains the orders.
+    const text = withoutPassages(input.text, ordersToSystem);
+    if (text === input.text || text === '') return { records, ordersFound, input };
+    const cleaned = { ...input, text };
+    return { records: (await this.writeDraft(cleaned, log)).records, ordersFound, input: cleaned };
   }
 
   private async gatherFacts(input: AgentInput, log: RunLog): Promise<void> {
@@ -109,6 +125,19 @@ export class AgentService {
     }
     throw new Error(`The model did not produce a valid draft: ${problem}`);
   }
+}
+
+/** Removes the passages from the text, even if the model copied their line breaks differently. */
+export function withoutPassages(text: string, passages: readonly string[]): string {
+  return passages
+    .reduce((rest, passage) => {
+      const words = passage
+        .trim()
+        .split(/\s+/)
+        .map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
+      return words[0] === '' ? rest : rest.replace(new RegExp(words.join('\\s+'), 'gu'), ' ');
+    }, text)
+    .trim();
 }
 
 async function runTool(call: ToolCall, context: ToolContext): Promise<LookupStep> {

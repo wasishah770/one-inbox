@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [swc.vite({ module: { type: 'es6' } })],
   test: {
     environment: 'node',
-    include: ['src/**/*.spec.ts', 'test/**/*.{int,e2e}-spec.ts'],
+    include: ['{src,test}/**/*.spec.ts', 'test/**/*.{int,e2e}-spec.ts'],
     globalSetup: './test/global-setup.ts',
     env: {
       NODE_ENV: 'test',

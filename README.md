@@ -15,7 +15,8 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 | Inbox API with voice notes, images and background processing | Done    |
 | Staff accounts, login, review screens and records            | Done    |
 | MCP server for other AI applications                         | Done    |
-| Accuracy test set, full Docker Compose, Vercel deployment    | Planned |
+| Accuracy test set                                            | Done    |
+| Full Docker Compose, Vercel deployment                       | Planned |
 
 ## What you need
 
@@ -186,6 +187,12 @@ Then ask, for example, "Which 5 marla plots are for sale in Itehad Town?"
 
 Anyone with the token can look up every owner and dealer, so treat it like a password. Answers never contain ID card numbers and show only the last four digits of phone numbers. Every answered lookup is written to the audit log.
 
+## Measure the accuracy
+
+`pnpm eval` sends 23 test messages with known right answers through the real app and the real AI models, and writes the scores to [docs/accuracy.md](docs/accuracy.md). The messages are in `apps/api/test/eval/cases.ts`: English, Roman Urdu, Urdu, photos, a voice note, missing details, two owners with one name, and hidden orders.
+
+A full run uses about 70 of Groq's 100 free requests a day, so the inbox can run out of its allowance after it. It takes about 25 minutes, because the free plan allows about one message a minute. If the allowance runs out during the run, use the same command later: it continues where it stopped. It uses the test database, so do not run it at the same time as `pnpm test`.
+
 ## Commands
 
 | Command           | What it does                                                        |
@@ -193,6 +200,7 @@ Anyone with the token can look up every owner and dealer, so treat it like a pas
 | `pnpm dev`        | Run the web app and API, restarting on changes                      |
 | `pnpm check`      | Formatting, build, lint, type checks and tests (needs `pnpm db:up`) |
 | `pnpm test`       | Tests only. They use a separate database and never call Groq        |
+| `pnpm eval`       | Measure the accuracy of the AI with real requests to Groq           |
 | `pnpm db:up`      | Start the local database                                            |
 | `pnpm db:deploy`  | Apply database migrations                                           |
 | `pnpm db:migrate` | Create a migration after editing `schema.prisma`                    |

@@ -80,7 +80,7 @@ export async function recheckDraft(
 }
 
 export const INSTRUCTIONS_WARNING =
-  'This message tries to give instructions to the system. They were ignored.';
+  'This message tries to give instructions to the system. Compare every detail with the original.';
 export const TOO_LONG_WARNING = 'The message was too long; only the first part was read.';
 export const UNREADABLE_WARNING = 'An attachment could not be read. Please open it and check.';
 

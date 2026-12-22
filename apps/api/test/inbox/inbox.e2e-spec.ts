@@ -35,7 +35,7 @@ class ScriptedReader extends MediaReader {
 }
 
 const lead: AgentOutput = {
-  containsInstructionsToSystem: false,
+  ordersToSystem: [],
   records: [
     {
       recordType: 'LEAD',

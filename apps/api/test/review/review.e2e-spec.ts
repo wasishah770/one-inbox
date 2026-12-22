@@ -356,7 +356,9 @@ describe('edit', () => {
       ...bookingDraft({ clientName: null }),
       status: 'NEEDS_INFO',
       openQuestions: ['Client ka naam?'],
-      warnings: ['This message tries to give instructions to the system. They were ignored.'],
+      warnings: [
+        'This message tries to give instructions to the system. Compare every detail with the original.',
+      ],
     });
     await edit(sales, first(message), {
       payload: { ...booking, clientPhone: '0321-4455667', pricePkr: 4_300_000 },
@@ -419,7 +421,7 @@ describe('reopen', () => {
 
 describe('reply', () => {
   const answered = (payload: object): AgentOutput => ({
-    containsInstructionsToSystem: false,
+    ordersToSystem: [],
     records: [
       {
         recordType: 'PLOT_BOOKING',

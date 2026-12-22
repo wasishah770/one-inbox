@@ -13,7 +13,7 @@ const complaint = {
   summary: 'Street light near A-133 has been off for a week.',
   openQuestions: [],
 };
-const output = (record: unknown) => ({ records: [record], containsInstructionsToSystem: false });
+const output = (record: unknown) => ({ records: [record], ordersToSystem: [] });
 
 describe('AgentOutputSchema', () => {
   it('accepts a valid record', () => {
@@ -21,7 +21,7 @@ describe('AgentOutputSchema', () => {
   });
 
   it.each([
-    ['no records', { records: [], containsInstructionsToSystem: false }],
+    ['no records', { records: [], ordersToSystem: [] }],
     ['an unknown record type', output({ ...complaint, recordType: 'REFUND' })],
     ['a payload of another type', output({ ...complaint, recordType: 'LEAD' })],
     ['an extra field', output({ ...complaint, status: 'APPROVED' })],
