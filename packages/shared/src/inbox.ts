@@ -81,9 +81,9 @@ export interface MessagePage {
   readonly nextCursor: string | null;
 }
 
-/** Drafts that wait for a decision, per department. */
+/** Drafts that wait for a decision, for each department the staff member works with. */
 export interface InboxOverview {
-  readonly waiting: Readonly<Record<Department, number>>;
+  readonly waiting: Readonly<Partial<Record<Department, number>>>;
 }
 
 export interface AttachmentView {

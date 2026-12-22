@@ -16,8 +16,8 @@ export async function readApi<T>(path: string): Promise<T> {
     cache: 'no-store',
   });
   if (response.status === 401) redirect('/login');
-  // 400 is an ID or filter in the address bar that cannot exist.
-  if (response.status === 404 || response.status === 400) notFound();
+  // 400 is an ID or filter in the address bar that cannot exist, 403 one of another department.
+  if ([400, 403, 404].includes(response.status)) notFound();
   if (!response.ok) throw new Error(`The API answered ${response.status} for ${path}`);
   return (await response.json()) as T;
 }

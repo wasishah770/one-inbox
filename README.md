@@ -57,7 +57,7 @@ pnpm dev
 
 Open http://localhost:3000 and log in. On your own computer the login page has a list of sample accounts; choose one and it fills in the rest. The password of all of them is `one-inbox-demo`.
 
-| Account                        | Can decide drafts of         |
+| Account                        | Works with                   |
 | ------------------------------ | ---------------------------- |
 | `ayesha.khan@staff.example`    | All departments (admin)      |
 | `sana.malik@staff.example`     | Sales                        |
@@ -113,7 +113,7 @@ curl -b cookies.txt -F "channel=WHATSAPP" -F "body=Salam, A-133 ki slip" -F "fil
 | `GET /v1/messages/:id`            | One message with its files, drafts, warnings and lookups          |
 | `POST /v1/messages/:id/process`   | Process a failed message again, or a sample message               |
 | `GET /v1/attachments/:id/content` | The original voice note or image                                  |
-| `GET /v1/overview`                | How many drafts wait in each department                           |
+| `GET /v1/overview`                | How many drafts wait in each department you work with             |
 | `PATCH /v1/drafts/:id`            | Correct a draft                                                   |
 | `POST /v1/drafts/:id/approve`     | Create the official record. A booking also reserves the plot      |
 | `POST /v1/drafts/:id/reject`      | Reject the draft, with a reason                                   |
@@ -151,7 +151,9 @@ message -> voice notes and images turned into text (Whisper, Qwen)
 - `docker/`: setup script for the local database
 - `docs/technology-decisions.md`: versions, design decisions and their reasons
 
-Only a staff member's approval creates a record, and only for their own department. The approval, the record, the reserved plot and the audit entry are saved together or not at all. If two people decide the same draft, or book the same plot, the second one is refused.
+Staff see and decide only the drafts and records of their own department; admins see everything. A message that has not been read yet has no department, so everyone sees it. The API enforces this, not only the screens.
+
+Only a staff member's approval creates a record. The approval, the record, the reserved plot and the audit entry are saved together or not at all. If two people decide the same draft, or book the same plot, the second one is refused.
 
 Received messages are queued in the database, so none is lost if the app stops. A failed message is tried three times before it is marked as failed.
 

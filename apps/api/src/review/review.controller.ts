@@ -59,7 +59,10 @@ export class ReviewController {
   }
 
   @Get('records')
-  records(@Query({ schema: ListRecordsSchema }) query: ListRecords): Promise<RecordPage> {
-    return this.review.listRecords(query);
+  records(
+    @CurrentStaff() staff: StaffView,
+    @Query({ schema: ListRecordsSchema }) query: ListRecords,
+  ): Promise<RecordPage> {
+    return this.review.listRecords(staff, query);
   }
 }

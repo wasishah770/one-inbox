@@ -1,7 +1,13 @@
 // Staff decisions over HTTP: who may decide, what an approval creates, and what is refused.
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import type { DraftView, InboxOverview, MessageDetail, RecordPage } from '@one-inbox/shared';
+import type {
+  DraftView,
+  InboxOverview,
+  MessageDetail,
+  MessagePage,
+  RecordPage,
+} from '@one-inbox/shared';
 import request from 'supertest';
 import { afterEach, afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../../src/app.module.js';
@@ -194,7 +200,7 @@ describe('overview', () => {
   it('counts the drafts that wait for each department', async () => {
     const message = await messageWith(bookingDraft(), complaintDraft);
     const count = async () =>
-      (await request(app.getHttpServer()).get('/v1/overview').set('Cookie', sales).expect(200))
+      (await request(app.getHttpServer()).get('/v1/overview').set('Cookie', admin).expect(200))
         .body as InboxOverview;
     expect((await count()).waiting).toMatchObject({ SALES: 1, CUSTOMER_SERVICE: 1, FINANCE: 0 });
 
@@ -202,6 +208,88 @@ describe('overview', () => {
     if (booked === undefined) throw new Error('No booking');
     await approve(sales, booked).expect(200);
     expect((await count()).waiting).toMatchObject({ SALES: 0, CUSTOMER_SERVICE: 1 });
+  });
+});
+
+describe('visibility', () => {
+  const get = (cookie: string, path: string) =>
+    request(app.getHttpServer()).get(`/v1/${path}`).set('Cookie', cookie);
+  const listed = async (cookie: string, query = '') =>
+    (
+      (await get(cookie, `messages?limit=100${query}`).expect(200)).body as MessagePage
+    ).items.filter(({ id }) => messageIds.includes(id));
+
+  it('shows staff the messages of their department and those nobody has read yet', async () => {
+    const mixed = await messageWith(bookingDraft(), complaintDraft);
+    const complaintOnly = await messageWith(complaintDraft);
+    const unread = await messageWith();
+    await prisma.message.update({ where: { id: unread.id }, data: { status: 'RECEIVED' } });
+
+    expect((await listed(admin)).map(({ id }) => id).sort()).toEqual([...messageIds].sort());
+    expect((await listed(sales)).map(({ id }) => id).sort()).toEqual([mixed.id, unread.id].sort());
+    expect((await listed(finance)).map(({ id }) => id)).toEqual([unread.id]);
+
+    await get(sales, `messages/${complaintOnly.id}`).expect(404);
+    await request(app.getHttpServer())
+      .post(`/v1/messages/${complaintOnly.id}/process`)
+      .set('Cookie', sales)
+      .expect(404);
+    await get(finance, `messages/${unread.id}`).expect(200);
+  });
+
+  it('shows only the own draft, and the status of the own part, of a shared message', async () => {
+    const message = await messageWith(bookingDraft(), complaintDraft);
+    const own = (await get(sales, `messages/${message.id}`).expect(200)).body as MessageDetail;
+    expect(own.departments).toEqual(['SALES']);
+    expect(own.drafts.map(({ recordType }) => recordType)).toEqual(['PLOT_BOOKING']);
+
+    await approve(sales, first(own)).expect(200);
+    // Done for Sales, still waiting for Customer Service.
+    expect((await load(message.id)).status).toBe('AWAITING_REVIEW');
+    expect(await listed(sales)).toMatchObject([{ status: 'COMPLETED', departments: ['SALES'] }]);
+    expect(await listed(sales, '&status=COMPLETED')).toHaveLength(1);
+    expect(await listed(sales, '&status=AWAITING_REVIEW')).toHaveLength(0);
+    expect(await listed(admin, '&status=AWAITING_REVIEW')).toHaveLength(1);
+  });
+
+  it('filters by the status a draft with missing details gives the department', async () => {
+    await messageWith({ ...bookingDraft(), status: 'NEEDS_INFO' }, complaintDraft);
+    expect(await listed(sales, '&status=NEEDS_INFO')).toHaveLength(1);
+    expect(await listed(sales, '&status=AWAITING_REVIEW')).toHaveLength(0);
+    expect(await listed(sales, '&status=RECEIVED')).toHaveLength(0);
+  });
+
+  it('protects the files of other departments', async () => {
+    const message = await messageWith(complaintDraft);
+    const { id } = await prisma.attachment.create({
+      data: {
+        messageId: message.id,
+        kind: 'IMAGE',
+        contentType: 'image/png',
+        sizeBytes: 1,
+        sha256: '0'.repeat(64),
+        storagePath: 'not-there.png',
+      },
+    });
+    await get(sales, `attachments/${id}/content`).expect(404);
+    await prisma.attachment.delete({ where: { id } });
+  });
+
+  it('limits records and counts to the own department', async () => {
+    await approve(sales, first(await messageWith(bookingDraft()))).expect(200);
+    await messageWith(complaintDraft);
+    const records = async (cookie: string) =>
+      ((await get(cookie, 'records').expect(200)).body as RecordPage).items.filter(
+        ({ messageId }) => messageIds.includes(messageId),
+      );
+    expect(await records(admin)).toHaveLength(1);
+    expect(await records(sales)).toHaveLength(1);
+    expect(await records(finance)).toHaveLength(0);
+    expect((await get(finance, 'overview').expect(200)).body).toEqual({ waiting: { FINANCE: 0 } });
+
+    await get(finance, 'records?department=SALES').expect(403);
+    await get(finance, 'messages?department=SALES').expect(403);
+    await get(finance, 'messages?department=FINANCE').expect(200);
   });
 });
 

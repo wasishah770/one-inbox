@@ -1,4 +1,4 @@
-import { canReview, type AttachmentView, type MessageDetail } from '@one-inbox/shared';
+import type { AttachmentView, MessageDetail } from '@one-inbox/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AutoRefresh } from '@/components/auto-refresh';
@@ -55,11 +55,7 @@ export default async function MessagePage({ params }: { params: Promise<{ id: st
 
         <section aria-label="Drafted records" className="grid gap-8">
           {message.drafts.map((draft) => (
-            <DraftSheet
-              key={draft.id}
-              draft={draft}
-              mayDecide={canReview(staff, draft.department)}
-            />
+            <DraftSheet key={draft.id} draft={draft} staff={staff} />
           ))}
           {message.drafts.length === 0 && (
             <div className="bg-card p-6 shadow-high sm:p-10">

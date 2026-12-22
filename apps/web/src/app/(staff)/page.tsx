@@ -1,5 +1,7 @@
 import {
+  departmentLabel,
   DepartmentSchema,
+  departmentScope,
   ListMessagesSchema,
   MESSAGE_STATUSES,
   type Department,
@@ -12,9 +14,10 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { DepartmentRow } from '@/components/department-row';
+import { DepartmentStage } from '@/components/department-stage';
 import { NewMessage } from '@/components/new-message';
 import { StatusMark } from '@/components/status-mark';
-import { readApi } from '@/lib/api';
+import { currentStaff, readApi } from '@/lib/api';
 import { SHORT_NAMES } from '@/lib/departments';
 import { CHANNEL_LABELS, formatTime, senderLabel, STATUS_LABELS } from '@/lib/format';
 
@@ -34,6 +37,13 @@ function inboxLink({ status, department, cursor }: Filter): string {
   return query.size === 0 ? '/' : `/?${query}`;
 }
 
+const TITLE = 'text-[clamp(2rem,4.6vw,3.6rem)] leading-none font-extrabold tracking-[-0.04em]';
+
+function waitingTitle(count: number, target: string): string {
+  if (count === 0) return `Nothing waits for ${target}`;
+  return count === 1 ? `1 draft waits for ${target}` : `${count} drafts wait for ${target}`;
+}
+
 export default async function InboxPage({
   searchParams,
 }: {
@@ -44,36 +54,56 @@ export default async function InboxPage({
   const { status, department, cursor } = parsed.data;
 
   const query = inboxLink({ status, department, cursor }).slice(1);
-  const [page, { waiting }] = await Promise.all([
+  const [staff, page, { waiting }] = await Promise.all([
+    currentStaff(),
     readApi<MessagePage>(`messages${query}`),
     readApi<InboxOverview>('overview'),
   ]);
+  const own = departmentScope(staff);
+  const unread = page.items.some((item) => item.status === 'RECEIVED');
   const total = Object.values(waiting).reduce((sum, count) => sum + count, 0);
 
   return (
     <>
       <AutoRefresh active={page.items.some((item) => item.status === 'PROCESSING')} />
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5 pt-6">
-        <h1 className="text-[clamp(2rem,4.6vw,3.6rem)] leading-none font-extrabold tracking-[-0.04em]">
-          {total === 0
-            ? 'Nothing waits for a decision'
-            : total === 1
-              ? '1 draft waits for a decision'
-              : `${total} drafts wait for a decision`}
-        </h1>
-        <NewMessage />
-      </div>
-
-      <DepartmentRow
-        waiting={waiting}
-        selected={department ?? null}
-        links={Object.fromEntries(
-          DepartmentSchema.options.map((code) => [
-            code,
-            inboxLink({ status, department: code === department ? undefined : code }),
-          ]),
-        )}
-      />
+      {own === null ? (
+        <>
+          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5 pt-6">
+            <h1 className={TITLE}>{waitingTitle(total, 'a decision')}</h1>
+            <NewMessage />
+          </div>
+          <DepartmentRow
+            waiting={waiting}
+            selected={department ?? null}
+            links={Object.fromEntries(
+              DepartmentSchema.options.map((code) => [
+                code,
+                inboxLink({ status, department: code === department ? undefined : code }),
+              ]),
+            )}
+          />
+        </>
+      ) : (
+        <div className="flex items-center justify-between gap-x-10 pt-6 max-md:flex-col-reverse max-md:items-start">
+          <div>
+            <h1 className={TITLE}>{waitingTitle(total, SHORT_NAMES[own])}</h1>
+            <p className="mt-4 mb-6 max-w-[52ch] text-lg">
+              You see the messages for {departmentLabel(own)}.
+              {unread &&
+                ' New messages are shown to everyone, because nobody knows their department until the AI has read them.'}
+            </p>
+            <NewMessage />
+          </div>
+          <div className="w-[250px] flex-none max-md:w-[170px] md:mr-10">
+            <DepartmentStage
+              departments={[own]}
+              waiting={waiting}
+              selected={null}
+              className="-mx-10 h-[330px] max-md:h-[220px]"
+            />
+          </div>
+        </div>
+      )}
 
       <nav aria-label="Filter by status" className="mt-8 flex gap-1 overflow-x-auto">
         {[undefined, ...MESSAGE_STATUSES].map((option) => (
@@ -121,7 +151,7 @@ export default async function InboxPage({
                   </span>
                   <span className="text-sm">
                     <StatusMark status={message.status} />
-                    {message.departments.length > 0 && (
+                    {own === null && message.departments.length > 0 && (
                       <span className="mt-0.5 block text-pencil">
                         {message.departments.map((code) => SHORT_NAMES[code]).join(', ')}
                       </span>

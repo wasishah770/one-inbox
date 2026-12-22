@@ -1,20 +1,23 @@
 'use client';
 
 import {
+  canReview,
   departmentLabel,
   missingFields,
+  RECORD_DEPARTMENT,
   RECORD_TYPE_LABELS,
   type DraftView,
+  type StaffView,
 } from '@one-inbox/shared';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition, type FormEvent } from 'react';
 import { fieldLabel } from '@/lib/fields';
 import { messageOf, send } from '@/lib/send';
 import { CopyButton } from './copy-button';
-import { DraftFacts, DraftForm } from './draft-fields';
+import { DraftFacts, DraftForm, type DraftChanges } from './draft-fields';
 
 /** One drafted record on its sheet of paper, with the decision staff can take about it. */
-export function DraftSheet({ draft, mayDecide }: { draft: DraftView; mayDecide: boolean }) {
+export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffView }) {
   const router = useRouter();
   const [mode, setMode] = useState<'view' | 'edit' | 'reject'>('view');
   const [error, setError] = useState<string | null>(null);
@@ -26,20 +29,36 @@ export function DraftSheet({ draft, mayDecide }: { draft: DraftView; mayDecide: 
   const decided = draft.status === 'APPROVED' || draft.status === 'REJECTED';
   const missing = missingFields(draft.recordType, draft.payload);
 
-  async function act(action: () => Promise<unknown>, decides: boolean) {
+  async function act(action: () => Promise<unknown>, afterwards: () => void) {
     setSending(true);
     setError(null);
     try {
       await action();
       startRefresh(() => {
-        setMode('view');
-        setStamped(decides);
-        router.refresh();
+        afterwards();
       });
     } catch (problem) {
       setError(messageOf(problem));
     }
     setSending(false);
+  }
+
+  function showDecision() {
+    setMode('view');
+    setStamped(true);
+    router.refresh();
+  }
+
+  function save(changes: DraftChanges) {
+    void act(
+      () => send('PATCH', `drafts/${draft.id}`, changes),
+      () => {
+        // A draft handed to another department is no longer visible here.
+        if (!canReview(staff, RECORD_DEPARTMENT[changes.recordType])) return router.push('/');
+        setMode('view');
+        router.refresh();
+      },
+    );
   }
 
   function reject(event: FormEvent<HTMLFormElement>) {
@@ -48,7 +67,7 @@ export function DraftSheet({ draft, mayDecide }: { draft: DraftView; mayDecide: 
     if (reason.length < 3) return setError('Please write why, so that others understand it later.');
     void act(
       () => send('POST', `drafts/${draft.id}/reject`, { version: draft.version, reason }),
-      true,
+      showDecision,
     );
   }
 
@@ -110,9 +129,8 @@ export function DraftSheet({ draft, mayDecide }: { draft: DraftView; mayDecide: 
             draft={draft}
             busy={busy}
             error={error}
-            onSave={(changes) =>
-              void act(() => send('PATCH', `drafts/${draft.id}`, changes), false)
-            }
+            onSave={save}
+            staff={staff}
             onCancel={() => {
               setMode('view');
               setError(null);
@@ -123,13 +141,7 @@ export function DraftSheet({ draft, mayDecide }: { draft: DraftView; mayDecide: 
         )}
       </div>
 
-      {!decided && !mayDecide && (
-        <p className="mt-6 border-t-2 border-ink pt-4 font-medium">
-          Only {departmentLabel(draft.department)} or an admin can decide this draft.
-        </p>
-      )}
-
-      {!decided && mayDecide && mode === 'reject' && (
+      {!decided && mode === 'reject' && (
         <form onSubmit={reject} className="mt-6 border-t-2 border-ink pt-5">
           <label htmlFor={`reason-${draft.id}`} className="block font-semibold">
             Why is this draft wrong?
@@ -166,7 +178,7 @@ export function DraftSheet({ draft, mayDecide }: { draft: DraftView; mayDecide: 
         </form>
       )}
 
-      {!decided && mayDecide && mode === 'view' && (
+      {!decided && mode === 'view' && (
         <div className="mt-6 border-t-2 border-ink pt-5">
           {missing.length > 0 && (
             <p className="mb-4">
@@ -188,7 +200,7 @@ export function DraftSheet({ draft, mayDecide }: { draft: DraftView; mayDecide: 
                 onClick={() =>
                   void act(
                     () => send('POST', `drafts/${draft.id}/approve`, { version: draft.version }),
-                    true,
+                    showDecision,
                   )
                 }
               >

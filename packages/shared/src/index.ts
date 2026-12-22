@@ -41,6 +41,7 @@ export {
 export {
   ApproveDraftSchema,
   canReview,
+  departmentScope,
   EditDraftSchema,
   ListRecordsSchema,
   LoginSchema,

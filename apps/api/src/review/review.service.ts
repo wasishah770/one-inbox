@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   canReview,
+  departmentScope,
   missingFields,
   RECORD_DEPARTMENT,
   RECORD_PAYLOAD_SCHEMAS,
@@ -22,6 +23,7 @@ import { MESSAGE_WARNINGS, recheckDraft } from '../agent/draft-checks.js';
 import { pakistanDate } from '../agent/message-processor.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Draft, Prisma } from '../generated/prisma/client.js';
+import { requestedDepartment, statusOfDrafts } from '../inbox/visibility.js';
 import { LookupService } from '../lookup/lookup.service.js';
 
 type Transaction = Prisma.TransactionClient;
@@ -131,9 +133,13 @@ export class ReviewService {
     });
   }
 
-  async listRecords({ department, limit, cursor }: ListRecords): Promise<RecordPage> {
+  async listRecords(
+    staff: StaffView,
+    { department: requested, limit, cursor }: ListRecords,
+  ): Promise<RecordPage> {
+    const department = requestedDepartment(staff, requested) ?? departmentScope(staff);
     const rows = await this.prisma.departmentRecord.findMany({
-      where: department === undefined ? {} : { department },
+      where: department === null ? {} : { department },
       orderBy: { serial: 'desc' },
       take: limit + 1,
       ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
@@ -220,16 +226,9 @@ async function linkToRegister(
 
 async function updateMessageStatus(tx: Transaction, messageId: string): Promise<void> {
   const drafts = await tx.draft.findMany({ where: { messageId }, select: { status: true } });
-  const has = (status: string) => drafts.some((draft) => draft.status === status);
   await tx.message.update({
     where: { id: messageId },
-    data: {
-      status: has('NEEDS_INFO')
-        ? 'NEEDS_INFO'
-        : has('PENDING_REVIEW')
-          ? 'AWAITING_REVIEW'
-          : 'COMPLETED',
-    },
+    data: { status: statusOfDrafts(drafts) },
   });
 }
 

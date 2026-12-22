@@ -1,53 +1,27 @@
 'use client';
 
-import { DEPARTMENT_CODES, departmentLabel, type Department } from '@one-inbox/shared';
+import {
+  DEPARTMENT_CODES,
+  departmentLabel,
+  type Department,
+  type InboxOverview,
+} from '@one-inbox/shared';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { SHORT_NAMES } from '@/lib/departments';
-import type { DepartmentRow as Scene } from '@/scene/department-row';
+import { DepartmentStage } from './department-stage';
 
-/** The department filter: ordinary links, with the scale model standing above them. */
+/** The department filter for admins: ordinary links, with the scale model standing above them. */
 export function DepartmentRow({
   waiting,
   selected,
   links,
 }: {
-  waiting: Readonly<Record<Department, number>>;
+  waiting: InboxOverview['waiting'];
   selected: Department | null;
   links: Readonly<Record<string, string>>;
 }) {
-  const stage = useRef<HTMLDivElement>(null);
-  const [scene, setScene] = useState<Scene | null>(null);
-  const [flat, setFlat] = useState(false);
   const [hovered, setHovered] = useState<Department | null>(null);
-
-  useEffect(() => {
-    const container = stage.current;
-    if (container === null) return;
-    let closed = false;
-    let created: Scene | null = null;
-    void import('@/scene/department-row')
-      .then(({ createDepartmentRow }) => {
-        if (closed) return;
-        created = createDepartmentRow(
-          container,
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-        );
-        setScene(created);
-      })
-      .catch(() => {
-        // No 3D in this browser. The links still work, without an empty space above them.
-        setFlat(true);
-      });
-    return () => {
-      closed = true;
-      created?.dispose();
-    };
-  }, []);
-
-  useEffect(() => {
-    scene?.update({ waiting, selected, hovered });
-  }, [scene, waiting, selected, hovered]);
 
   return (
     <nav
@@ -55,14 +29,16 @@ export function DepartmentRow({
       className="-mx-4 overflow-x-auto sm:mx-0 lg:overflow-visible"
     >
       <div className="relative min-w-[780px]">
-        <div
-          ref={stage}
-          aria-hidden
-          className={flat ? 'h-8' : 'h-[clamp(170px,21vw,270px)] lg:-mx-6'}
+        <DepartmentStage
+          departments={DEPARTMENT_CODES}
+          waiting={waiting}
+          selected={selected}
+          hovered={hovered}
+          className="h-[clamp(170px,21vw,270px)] lg:-mx-6"
         />
         <ul className="grid grid-cols-6">
           {DEPARTMENT_CODES.map((department) => {
-            const count = waiting[department];
+            const count = waiting[department] ?? 0;
             const current = department === selected;
             return (
               <li key={department}>

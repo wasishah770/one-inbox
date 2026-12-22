@@ -57,32 +57,44 @@ export class InboxController {
   }
 
   @Get('overview')
-  overview(): Promise<InboxOverview> {
-    return this.inbox.overview();
+  overview(@CurrentStaff() staff: StaffView): Promise<InboxOverview> {
+    return this.inbox.overview(staff);
   }
 
   @Get('messages')
-  list(@Query({ schema: ListMessagesSchema }) query: ListMessages): Promise<MessagePage> {
-    return this.inbox.list(query);
+  list(
+    @CurrentStaff() staff: StaffView,
+    @Query({ schema: ListMessagesSchema }) query: ListMessages,
+  ): Promise<MessagePage> {
+    return this.inbox.list(staff, query);
   }
 
   @Get('messages/:id')
-  get(@Param('id', ParseUUIDPipe) id: string): Promise<MessageDetail> {
-    return this.inbox.get(id);
+  get(
+    @CurrentStaff() staff: StaffView,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<MessageDetail> {
+    return this.inbox.get(staff, id);
   }
 
   @Post('messages/:id/process')
   @HttpCode(202)
-  process(@Param('id', ParseUUIDPipe) id: string): Promise<MessageReceipt> {
-    return this.inbox.process(id);
+  process(
+    @CurrentStaff() staff: StaffView,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<MessageReceipt> {
+    return this.inbox.process(staff, id);
   }
 
   @Get('attachments/:id/content')
   @Header('X-Content-Type-Options', 'nosniff')
   @Header('Content-Security-Policy', "default-src 'none'; sandbox")
   @Header('Cache-Control', 'private, max-age=3600')
-  async content(@Param('id', ParseUUIDPipe) id: string): Promise<StreamableFile> {
-    const { data, contentType } = await this.inbox.readAttachment(id);
+  async content(
+    @CurrentStaff() staff: StaffView,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<StreamableFile> {
+    const { data, contentType } = await this.inbox.readAttachment(staff, id);
     return new StreamableFile(data, { type: contentType, disposition: 'inline' });
   }
 }

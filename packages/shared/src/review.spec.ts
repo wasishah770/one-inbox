@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canReview,
+  departmentScope,
   EditDraftSchema,
   LoginSchema,
   missingFields,
@@ -47,6 +48,11 @@ it('canReview allows admins everywhere and reviewers in their own department', (
   expect(canReview({ role: 'ADMIN', department: null }, 'SALES')).toBe(true);
   expect(canReview({ role: 'REVIEWER', department: 'SALES' }, 'SALES')).toBe(true);
   expect(canReview({ role: 'REVIEWER', department: 'SALES' }, 'FINANCE')).toBe(false);
+});
+
+it('departmentScope limits reviewers to their department and admins to nothing', () => {
+  expect(departmentScope({ role: 'REVIEWER', department: 'SALES' })).toBe('SALES');
+  expect(departmentScope({ role: 'ADMIN', department: 'SALES' })).toBeNull();
 });
 
 it('recordReference is readable', () => {

@@ -1,4 +1,4 @@
-import { DEPARTMENT_CODES, type Department } from '@one-inbox/shared';
+import type { Department, InboxOverview } from '@one-inbox/shared';
 import * as THREE from 'three';
 import {
   addDaylight,
@@ -11,15 +11,15 @@ import {
   plasterMaterial,
 } from './model';
 
-// The row above the inbox: the six department buildings, one per column of the page, each with
-// its waiting letters piled up at the door.
+// The buildings above the inbox, one per column of the page, each with its waiting letters piled
+// up at the door. Admins see all six; other staff see their own.
 
 const SPACING = 6;
 const MAX_LETTERS = 9;
 const REST_ANGLE = -0.5;
 
 export interface RowState {
-  readonly waiting: Readonly<Record<Department, number>>;
+  readonly waiting: InboxOverview['waiting'];
   readonly selected: Department | null;
   readonly hovered: Department | null;
 }
@@ -29,7 +29,11 @@ export interface DepartmentRow {
   dispose(): void;
 }
 
-export function createDepartmentRow(container: HTMLElement, still: boolean): DepartmentRow {
+export function createDepartmentRow(
+  container: HTMLElement,
+  departments: readonly Department[],
+  still: boolean,
+): DepartmentRow {
   const renderer = createRenderer(container);
   const scene = new THREE.Scene();
   const material = plasterMaterial();
@@ -44,9 +48,9 @@ export function createDepartmentRow(container: HTMLElement, still: boolean): Dep
   scene.add(floor);
 
   const letter = envelopeModel();
-  const places = DEPARTMENT_CODES.map((department, index) => {
+  const places = departments.map((department, index) => {
     const group = new THREE.Group();
-    group.position.x = (index - (DEPARTMENT_CODES.length - 1) / 2) * SPACING;
+    group.position.x = (index - (departments.length - 1) / 2) * SPACING;
     group.rotation.y = REST_ANGLE;
 
     const plinthMaterial = new THREE.MeshStandardMaterial({ color: COLORS.lot, roughness: 0.95 });
@@ -114,10 +118,10 @@ export function createDepartmentRow(container: HTMLElement, still: boolean): Dep
     const { clientWidth: width, clientHeight: height } = container;
     if (width === 0 || height === 0) return;
     renderer.setSize(width, height, false);
-    // Six columns fill the width of the names below, so that each building stands above its own.
+    // The columns fill the width of the names below, so that each building stands above its own.
     // The canvas is a little wider than that, which leaves room for the last shadow.
     const columns = container.parentElement?.clientWidth ?? width;
-    const halfWidth = ((SPACING * DEPARTMENT_CODES.length) / 2) * (width / columns);
+    const halfWidth = ((SPACING * departments.length) / 2) * (width / columns);
     const halfHeight = (halfWidth * height) / width;
     const centre = 1.35;
     Object.assign(camera, {
@@ -138,7 +142,7 @@ export function createDepartmentRow(container: HTMLElement, still: boolean): Dep
       state = next;
       for (const { department, letters } of places) {
         letters.forEach((mesh, number) => {
-          mesh.visible = number < next.waiting[department];
+          mesh.visible = number < (next.waiting[department] ?? 0);
         });
       }
       request();

@@ -8,12 +8,12 @@ import {
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import {
+  canReview,
   DEPARTMENT_CODES,
   RECORD_PAYLOAD_SCHEMAS,
   recordReference,
   UPLOAD_LIMITS,
   type CreateMessage,
-  type Department,
   type InboxOverview,
   type ListMessages,
   type MessageDetail,
@@ -27,6 +27,13 @@ import { FileStorage } from '../files/file-storage.js';
 import { detectFileType, type FileType } from '../files/file-type.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { JobWorker } from '../jobs/job-worker.service.js';
+import {
+  messagesWithStatus,
+  requestedDepartment,
+  statusFor,
+  visibleDrafts,
+  visibleMessages,
+} from './visibility.js';
 
 const PREVIEW_LENGTH = 160;
 
@@ -115,26 +122,33 @@ export class InboxService {
     }
   }
 
-  async overview(): Promise<InboxOverview> {
+  async overview(staff: StaffView): Promise<InboxOverview> {
     const rows = await this.prisma.draft.groupBy({
       by: ['department'],
-      where: { status: { in: ['PENDING_REVIEW', 'NEEDS_INFO'] } },
+      where: { status: { in: ['PENDING_REVIEW', 'NEEDS_INFO'] }, ...visibleDrafts(staff) },
       _count: true,
     });
     const waiting = Object.fromEntries(
-      DEPARTMENT_CODES.map((code) => [
+      DEPARTMENT_CODES.filter((code) => canReview(staff, code)).map((code) => [
         code,
         rows.find(({ department }) => department === code)?._count ?? 0,
       ]),
-    ) as Record<Department, number>;
+    ) as InboxOverview['waiting'];
     return { waiting };
   }
 
-  async list({ status, department, limit, cursor }: ListMessages): Promise<MessagePage> {
+  async list(
+    staff: StaffView,
+    { status, department: requested, limit, cursor }: ListMessages,
+  ): Promise<MessagePage> {
+    const department = requestedDepartment(staff, requested);
     const rows = await this.prisma.message.findMany({
       where: {
-        ...(status === undefined ? {} : { status }),
-        ...(department === undefined ? {} : { drafts: { some: { department } } }),
+        AND: [
+          visibleMessages(staff),
+          status === undefined ? {} : messagesWithStatus(staff, status),
+          department === undefined ? {} : { drafts: { some: { department } } },
+        ],
       },
       orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
       // One extra row tells whether there is another page.
@@ -142,7 +156,7 @@ export class InboxService {
       ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
       include: {
         attachments: { select: { extractedText: true }, orderBy: { createdAt: 'asc' } },
-        drafts: { select: { department: true } },
+        drafts: { where: visibleDrafts(staff), select: { department: true, status: true } },
       },
     });
     const items = rows.slice(0, limit).map((row) => ({
@@ -154,19 +168,23 @@ export class InboxService {
         row.body ?? row.attachments.find((item) => item.extractedText)?.extractedText ?? '',
       ),
       receivedAt: row.receivedAt.toISOString(),
-      status: row.status,
+      status: statusFor(staff, row),
       attachmentCount: row.attachments.length,
       departments: [...new Set(row.drafts.map((draft) => draft.department))],
     }));
     return { items, nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null };
   }
 
-  async get(id: string): Promise<MessageDetail> {
-    const row = await this.prisma.message.findUnique({
-      where: { id },
+  async get(staff: StaffView, id: string): Promise<MessageDetail> {
+    const row = await this.prisma.message.findFirst({
+      where: { id, ...visibleMessages(staff) },
       include: {
         attachments: { orderBy: { createdAt: 'asc' } },
-        drafts: { orderBy: { id: 'asc' }, include: { reviewedBy: true, record: true } },
+        drafts: {
+          where: visibleDrafts(staff),
+          orderBy: { id: 'asc' },
+          include: { reviewedBy: true, record: true },
+        },
         agentRuns: { orderBy: { startedAt: 'desc' }, take: 1 },
       },
     });
@@ -180,7 +198,7 @@ export class InboxService {
       queued: (await countOpenJobs(this.prisma, id)) > 0,
       body: row.body,
       receivedAt: row.receivedAt.toISOString(),
-      status: row.status,
+      status: statusFor(staff, row),
       departments: [...new Set(row.drafts.map((draft) => draft.department))],
       attachments: row.attachments.map((item) => ({
         id: item.id,
@@ -212,7 +230,9 @@ export class InboxService {
   }
 
   /** Queues a message that failed, or one that was never queued, such as sample data. */
-  async process(id: string): Promise<MessageReceipt> {
+  async process(staff: StaffView, id: string): Promise<MessageReceipt> {
+    const visible = await this.prisma.message.count({ where: { id, ...visibleMessages(staff) } });
+    if (visible === 0) throw new NotFoundException('Message not found');
     await this.prisma.$transaction(async (tx) => {
       // Locks the message, so two clicks cannot queue it twice.
       const rows = await tx.$queryRaw<{ status: string }[]>`
@@ -231,8 +251,13 @@ export class InboxService {
     return { id, status: 'RECEIVED', duplicate: false };
   }
 
-  async readAttachment(id: string): Promise<{ data: Buffer; contentType: string }> {
-    const attachment = await this.prisma.attachment.findUnique({ where: { id } });
+  async readAttachment(
+    staff: StaffView,
+    id: string,
+  ): Promise<{ data: Buffer; contentType: string }> {
+    const attachment = await this.prisma.attachment.findFirst({
+      where: { id, message: visibleMessages(staff) },
+    });
     if (attachment === null) throw new NotFoundException('Attachment not found');
     return {
       data: await this.storage.read(attachment.storagePath),

@@ -25,12 +25,17 @@ export interface StaffView {
   readonly department: Department | null;
 }
 
-/** All staff can read the inbox; changing a draft needs its department (or an admin). */
+/** The only department this person works with, or null for admins, who work with all of them. */
+export function departmentScope(staff: Pick<StaffView, 'role' | 'department'>): Department | null {
+  return staff.role === 'ADMIN' ? null : staff.department;
+}
+
 export function canReview(
   staff: Pick<StaffView, 'role' | 'department'>,
   department: Department,
 ): boolean {
-  return staff.role === 'ADMIN' || staff.department === null || staff.department === department;
+  const scope = departmentScope(staff);
+  return scope === null || scope === department;
 }
 
 export const RECORD_TYPE_LABELS: Readonly<Record<RecordType, string>> = {

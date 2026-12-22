@@ -1,5 +1,7 @@
 import {
   DEPARTMENT_CODES,
+  departmentLabel,
+  departmentScope,
   ListRecordsSchema,
   RECORD_TYPE_LABELS,
   type Department,
@@ -8,7 +10,7 @@ import {
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { readApi } from '@/lib/api';
+import { currentStaff, readApi } from '@/lib/api';
 import { SHORT_NAMES } from '@/lib/departments';
 import { formatTime } from '@/lib/format';
 
@@ -29,7 +31,11 @@ export default async function RecordsPage({
   const parsed = ListRecordsSchema.safeParse(await searchParams);
   if (!parsed.success) notFound();
   const { department, cursor } = parsed.data;
-  const { items, nextCursor } = await readApi<RecordPage>(recordsLink(department, cursor).slice(1));
+  const [staff, { items, nextCursor }] = await Promise.all([
+    currentStaff(),
+    readApi<RecordPage>(recordsLink(department, cursor).slice(1)),
+  ]);
+  const own = departmentScope(staff);
 
   return (
     <>
@@ -37,20 +43,27 @@ export default async function RecordsPage({
         Records
       </h1>
       <p className="mt-3 max-w-[62ch] text-lg">
-        Everything staff approved. A record is only created when a person approves a draft.
+        {own === null
+          ? 'Everything staff approved.'
+          : `Everything approved for ${departmentLabel(own)}.`}{' '}
+        A record is only created when a person approves a draft.
       </p>
-      <nav aria-label="Filter by department" className="mt-8 flex gap-1 overflow-x-auto">
-        {[undefined, ...DEPARTMENT_CODES].map((code) => (
-          <Link
-            key={code ?? 'ALL'}
-            href={recordsLink(code)}
-            aria-current={code === department ? 'true' : undefined}
-            className={`flex min-h-11 flex-none items-center rounded-t-[3px] px-4 font-semibold ${code === department ? 'bg-card' : 'hover:bg-kerb'}`}
-          >
-            {code === undefined ? 'All' : SHORT_NAMES[code]}
-          </Link>
-        ))}
-      </nav>
+      {own === null ? (
+        <nav aria-label="Filter by department" className="mt-8 flex gap-1 overflow-x-auto">
+          {[undefined, ...DEPARTMENT_CODES].map((code) => (
+            <Link
+              key={code ?? 'ALL'}
+              href={recordsLink(code)}
+              aria-current={code === department ? 'true' : undefined}
+              className={`flex min-h-11 flex-none items-center rounded-t-[3px] px-4 font-semibold ${code === department ? 'bg-card' : 'hover:bg-kerb'}`}
+            >
+              {code === undefined ? 'All' : SHORT_NAMES[code]}
+            </Link>
+          ))}
+        </nav>
+      ) : (
+        <div className="mt-8" />
+      )}
       <div className="overflow-x-auto bg-card shadow-card">
         {items.length === 0 ? (
           <p className="px-5 py-14 text-lg">

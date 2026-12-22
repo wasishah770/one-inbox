@@ -1,11 +1,15 @@
 'use client';
 
 import {
+  canReview,
+  departmentLabel,
+  RECORD_DEPARTMENT,
   RECORD_TYPE_LABELS,
   RECORD_TYPES,
   REQUIRED_FIELDS,
   type DraftView,
   type RecordType,
+  type StaffView,
 } from '@one-inbox/shared';
 import { useId, useState, type FormEvent } from 'react';
 import {
@@ -76,12 +80,14 @@ export interface DraftChanges {
 /** The same facts as inputs. Changing the record type also moves the draft to its department. */
 export function DraftForm({
   draft,
+  staff,
   busy,
   error,
   onSave,
   onCancel,
 }: {
   draft: DraftView;
+  staff: StaffView;
   busy: boolean;
   error: string | null;
   onSave: (changes: DraftChanges) => void;
@@ -144,6 +150,12 @@ export function DraftForm({
               </option>
             ))}
           </select>
+          {!canReview(staff, RECORD_DEPARTMENT[recordType]) && (
+            <p role="status" className="mt-2 bg-marker px-3 py-2 font-medium">
+              Saving hands this draft to {departmentLabel(RECORD_DEPARTMENT[recordType])}. You will
+              no longer see it.
+            </p>
+          )}
         </div>
         <div className="sm:col-span-2">
           <label htmlFor={`${id}-summary`} className="block text-sm font-semibold">
