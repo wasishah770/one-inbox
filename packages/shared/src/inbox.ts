@@ -38,7 +38,7 @@ export const UPLOAD_LIMITS = {
 } as const;
 
 /** Form fields often arrive as empty strings; treat those as absent. */
-const optionalText = (max: number) =>
+export const optionalText = (max: number) =>
   z
     .string()
     .trim()
@@ -46,21 +46,23 @@ const optionalText = (max: number) =>
     .optional()
     .transform((value) => (value === '' ? undefined : value));
 
+export const optionalPhone = optionalText(30).transform((value, context) => {
+  if (value === undefined) return undefined;
+  const phone = normalizePkPhone(value);
+  if (phone === null) {
+    context.addIssue({ code: 'custom', message: 'Not a valid Pakistani phone number' });
+    return z.NEVER;
+  }
+  return phone;
+});
+
 /** Fields sent with POST /v1/messages. Files travel in the same form under "files". */
 export const CreateMessageSchema = z.strictObject({
   channel: z.enum(MESSAGE_CHANNELS).default('WEB'),
   /** The sender's own ID for the message. Sending it again returns the first message. */
   externalId: optionalText(255),
   senderName: optionalText(120),
-  senderPhone: optionalText(30).transform((value, context) => {
-    if (value === undefined) return undefined;
-    const phone = normalizePkPhone(value);
-    if (phone === null) {
-      context.addIssue({ code: 'custom', message: 'Not a valid Pakistani phone number' });
-      return z.NEVER;
-    }
-    return phone;
-  }),
+  senderPhone: optionalPhone,
   senderEmail: optionalText(254).pipe(z.email().optional()),
   body: optionalText(10_000),
 });
@@ -136,7 +138,6 @@ export interface DraftView {
   readonly version: number;
   readonly reviewedBy: string | null;
   readonly reviewNote: string | null;
-  /** Reference of the official record, once approved. */
   /** The official record an approval created. */
   readonly record: {
     readonly id: string;
@@ -149,13 +150,16 @@ export interface DraftView {
 export interface ReplyView {
   readonly id: string;
   readonly body: string;
-  readonly addedBy: string;
+  /** What was asked. Empty for answers from before this was stored. */
+  readonly questions: readonly string[];
+  /** Null when the sender wrote it on our own page. */
+  readonly addedBy: string | null;
   readonly createdAt: string;
 }
 
 export interface HistoryEntry {
   readonly at: string;
-  /** Name of the staff member, or null for the AI and the system. */
+  /** Name of the staff member, "The sender", or null for the AI and the system. */
   readonly who: string | null;
   readonly action: string;
   readonly recordType: RecordType | null;
@@ -166,6 +170,8 @@ export interface MessageDetail extends Omit<
   'preview' | 'attachmentCount' | 'drafts'
 > {
   readonly senderEmail: string | null;
+  /** Written on our own page, where the sender sees our questions and answers them. */
+  readonly fromChat: boolean;
   readonly body: string | null;
   readonly attachments: readonly AttachmentView[];
   readonly replies: readonly ReplyView[];

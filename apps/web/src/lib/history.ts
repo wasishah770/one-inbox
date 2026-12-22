@@ -2,6 +2,8 @@ import { RECORD_TYPE_LABELS, type HistoryEntry } from '@one-inbox/shared';
 
 const SENTENCES: Readonly<Record<string, (what: string) => string>> = {
   'message.received': () => 'added the message',
+  'chat.message_sent': () => 'sent the message on the website',
+  'chat.answered': () => 'answered the question',
   'message.reply_added': () => 'added an answer from the sender',
   'message.dismissed': () => 'closed the message without a record',
   'message.processing_failed': () => 'could not read the message',

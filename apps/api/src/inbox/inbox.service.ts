@@ -29,14 +29,20 @@ import {
   type StaffView,
 } from '@one-inbox/shared';
 import { z } from 'zod';
-import { auditStaff } from '../audit/audit.js';
+import { auditSender, auditStaff } from '../audit/audit.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { FileStorage } from '../files/file-storage.js';
 import { detectFileType, type FileType } from '../files/file-type.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { JobWorker } from '../jobs/job-worker.service.js';
-import { AI_LIMIT, aiPausedUntil, countOpenJobs } from '../jobs/open-jobs.js';
+import {
+  AI_LIMIT,
+  aiPausedUntil,
+  countOpenJobs,
+  findQueued,
+  type Queued,
+} from '../jobs/open-jobs.js';
 import { readHistory } from './history.js';
 import {
   messagesInStage,
@@ -48,10 +54,20 @@ import {
 
 const PREVIEW_LENGTH = 160;
 
+interface StoredFile {
+  readonly data: Buffer;
+  readonly contentType: string;
+}
+
 interface CheckedFile {
   readonly data: Buffer;
   readonly type: FileType;
   readonly sha256: string;
+}
+
+/** Somebody who writes on our own page. The hash stands for their conversation. */
+export interface ChatSender {
+  readonly chatHash: string;
 }
 
 const TraceSchema = z.array(
@@ -66,9 +82,12 @@ export class InboxService {
     private readonly worker: JobWorker,
   ) {}
 
-  /** Stores a message and its files, and queues it for the agent in the same transaction. */
+  /**
+   * Stores a message and its files, and queues it for the agent in the same transaction. It comes
+   * from staff, or from a sender on our own page.
+   */
   async receive(
-    staff: StaffView,
+    from: StaffView | ChatSender,
     message: CreateMessage,
     uploads: readonly Buffer[],
   ): Promise<MessageReceipt> {
@@ -102,14 +121,19 @@ export class InboxService {
             senderPhone: message.senderPhone ?? null,
             senderEmail: message.senderEmail ?? null,
             body: message.body ?? null,
+            chatHash: 'chatHash' in from ? from.chatHash : null,
             receivedAt: new Date(),
             attachments: { create: attachments },
           },
         });
         await enqueue(tx, row.id);
         const entity = { type: 'message', id: row.id } as const;
-        const data = { channel: row.channel, attachments: attachments.length };
-        await auditStaff(tx, staff, 'message.received', entity, data);
+        if ('chatHash' in from) {
+          await auditSender(tx, 'chat.message_sent', entity);
+        } else {
+          const data = { channel: row.channel, attachments: attachments.length };
+          await auditStaff(tx, from, 'message.received', entity, data);
+        }
         return row;
       });
       this.worker.kick();
@@ -237,6 +261,7 @@ export class InboxService {
       senderName: row.senderName,
       senderPhone: row.senderPhone,
       senderEmail: row.senderEmail,
+      fromChat: row.chatHash !== null,
       queued: queued.has(id),
       pausedUntil: queued.get(id)?.toISOString() ?? null,
       body: row.body,
@@ -271,10 +296,11 @@ export class InboxService {
                 status: draft.record.status,
               },
       })),
-      replies: row.replies.map(({ id: replyId, body, addedBy, createdAt }) => ({
+      replies: row.replies.map(({ id: replyId, body, questions, addedBy, createdAt }) => ({
         id: replyId,
         body,
-        addedBy: addedBy.fullName,
+        questions,
+        addedBy: addedBy?.fullName ?? null,
         createdAt: createdAt.toISOString(),
       })),
       history: await readHistory(this.prisma, id, row.drafts),
@@ -304,12 +330,14 @@ export class InboxService {
     return { id, status: 'RECEIVED', duplicate: false };
   }
 
-  async readAttachment(
-    staff: StaffView,
-    id: string,
-  ): Promise<{ data: Buffer; contentType: string }> {
+  readAttachment(staff: StaffView, id: string): Promise<StoredFile> {
+    return this.readFile(id, visibleMessages(staff));
+  }
+
+  /** Reads a file of one of these messages. */
+  async readFile(id: string, messages: Prisma.MessageWhereInput): Promise<StoredFile> {
     const attachment = await this.prisma.attachment.findFirst({
-      where: { id, message: visibleMessages(staff) },
+      where: { id, message: messages },
     });
     if (attachment === null) throw new NotFoundException('Attachment not found');
     return {
@@ -350,19 +378,6 @@ async function enqueue(tx: Prisma.TransactionClient, messageId: string): Promise
       dedupeKey: `PROCESS_MESSAGE:${messageId}:${String(earlier + 1)}`,
     },
   });
-}
-
-/** Messages that wait for the AI, with the time until which its used-up allowance stops them. */
-type Queued = ReadonlyMap<string, Date | null>;
-
-async function findQueued(db: PrismaService, messageIds: readonly string[]): Promise<Queued> {
-  const rows = await db.$queryRaw<{ id: string; pausedUntil: Date | null }[]>`
-    SELECT payload ->> 'messageId' AS id,
-           CASE WHEN status = 'PENDING' AND last_error = ${AI_LIMIT} AND run_after > now()
-                THEN run_after END AS "pausedUntil"
-      FROM jobs
-     WHERE status IN ('PENDING', 'RUNNING') AND payload ->> 'messageId' = ANY(${messageIds})`;
-  return new Map(rows.map(({ id, pausedUntil }) => [id, pausedUntil]));
 }
 
 /** A message nobody has read belongs to no department yet, so choosing one leaves it out. */

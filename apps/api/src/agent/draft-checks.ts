@@ -91,6 +91,17 @@ export const MESSAGE_WARNINGS: ReadonlySet<string> = new Set([
   UNREADABLE_WARNING,
 ]);
 
+/**
+ * Fixed questions for the missing details. The agent words its own questions, and may name people
+ * or plots it looked up. Those are for staff only, so a sender on our own page gets these.
+ */
+export function standardQuestions(
+  recordType: Proposal['recordType'],
+  payload: Proposal['payload'],
+): string[] {
+  return missingFields(recordType, payload).map(defaultQuestion);
+}
+
 function defaultQuestion(field: string): string {
   return DEFAULT_QUESTIONS[field] ?? `Please tell us: ${field}`;
 }

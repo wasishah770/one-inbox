@@ -29,9 +29,9 @@ export async function readHistory(
   );
   const staff = await prisma.staff.findMany({ where: { id: { in: staffIds } } });
   const names = new Map(staff.map(({ id, fullName }) => [id, fullName]));
-  return entries.map(({ occurredAt, actorId, action, entityId }) => ({
+  return entries.map(({ occurredAt, actorType, actorId, action, entityId }) => ({
     at: occurredAt.toISOString(),
-    who: names.get(actorId ?? '') ?? null,
+    who: actorType === 'SENDER' ? 'The sender' : (names.get(actorId ?? '') ?? null),
     action,
     recordType: recordTypes.get(entityId) ?? null,
   }));

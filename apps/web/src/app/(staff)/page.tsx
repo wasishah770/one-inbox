@@ -57,7 +57,7 @@ export default async function InboxPage({
 
   return (
     <>
-      <AutoRefresh active={items.some(isReading)} />
+      <AutoRefresh reading={items.some(isReading)} waiting />
       <div className="flex items-center justify-between gap-6 pt-4">
         <h1 className="page-title">Inbox</h1>
         {own !== null && (

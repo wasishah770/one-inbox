@@ -61,7 +61,7 @@ export function VoiceRecorder({ onRecorded }: { onRecorded: (file: File) => void
       <button
         type="button"
         onClick={() => (recording ? recorder.current?.stop() : void start())}
-        className={`block-button ${recording ? 'block-button-primary' : ''}`}
+        className={`block-button max-sm:px-3 ${recording ? 'block-button-primary' : ''}`}
       >
         {recording
           ? `Stop recording ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`

@@ -8,5 +8,6 @@ import { InboxService } from './inbox.service.js';
   imports: [FilesModule, JobsModule],
   controllers: [InboxController],
   providers: [InboxService],
+  exports: [InboxService],
 })
 export class InboxModule {}

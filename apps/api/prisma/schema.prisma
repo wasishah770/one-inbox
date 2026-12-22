@@ -258,6 +258,9 @@ model Message {
   body        String?
   receivedAt  DateTime       @map("received_at") @db.Timestamptz(3)
   status      MessageStatus  @default(RECEIVED)
+  // Set for messages written on our own page: SHA-256 of the cookie that shows their sender the
+  // conversation. All messages of one conversation have the same.
+  chatHash    String?        @map("chat_hash") @db.Char(64)
   createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -269,20 +272,24 @@ model Message {
 
   @@unique([channel, externalId])
   @@index([status, receivedAt])
+  @@index([chatHash, receivedAt])
   @@map("messages")
 }
 
-// An answer the sender gave to our questions, pasted in by staff.
+// An answer the sender gave to our questions, on our own page or pasted in by staff.
 model MessageReply {
   id        String   @id @default(uuid(7)) @db.Uuid
   messageId String   @map("message_id") @db.Uuid
   // Untrusted, like the message itself.
   body      String   @db.VarChar(2000)
-  addedById String   @map("added_by_id") @db.Uuid
+  // What was asked, in the words the sender saw.
+  questions String[] @default([])
+  // Null when the sender wrote it on our own page.
+  addedById String?  @map("added_by_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  addedBy Staff   @relation(fields: [addedById], references: [id], onDelete: Restrict)
+  addedBy Staff?  @relation(fields: [addedById], references: [id], onDelete: Restrict)
 
   @@index([messageId, createdAt])
   @@map("message_replies")
@@ -488,6 +495,8 @@ enum ActorType {
   STAFF
   AGENT
   SYSTEM
+  // Someone who wrote on our own page, without an account.
+  SENDER
 }
 
 // Append-only: a trigger rejects UPDATE, DELETE and TRUNCATE.

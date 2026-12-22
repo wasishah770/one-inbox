@@ -1,10 +1,12 @@
 import type {
   AttachmentView,
+  DraftView,
   MessageDetail,
   MessagePage as MessagePageData,
 } from '@one-inbox/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import type { ChatWith } from '@/components/ask-sender';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { DismissButton } from '@/components/dismiss-button';
 import { DraftSheet } from '@/components/draft-sheet';
@@ -29,7 +31,10 @@ export default async function MessagePage({ params }: { params: Promise<{ id: st
 
   return (
     <>
-      <AutoRefresh active={reading} />
+      <AutoRefresh
+        reading={reading}
+        waiting={message.fromChat && message.status === 'NEEDS_INFO'}
+      />
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 pt-1">
         <Link href="/" className="text-link inline-flex min-h-11 items-center font-semibold">
           Back to inbox
@@ -68,7 +73,20 @@ export default async function MessagePage({ params }: { params: Promise<{ id: st
           ))}
           {message.replies.map((reply) => (
             <div key={reply.id} className="sheet p-5 sm:px-7">
-              <h2 className="text-sm text-pencil">Their answer, {formatTime(reply.createdAt)}</h2>
+              {reply.questions.length > 0 && (
+                <div className="mb-3">
+                  <h2 className="text-sm text-pencil">We asked</h2>
+                  {reply.questions.map((question) => (
+                    <p key={question} dir="auto" className="mt-1">
+                      {question}
+                    </p>
+                  ))}
+                </div>
+              )}
+              <h2 className="text-sm text-pencil">
+                Their answer, {formatTime(reply.createdAt)}
+                {reply.addedBy === null ? '' : `, added by ${reply.addedBy}`}
+              </h2>
               <p dir="auto" className="mt-1 text-lg break-words whitespace-pre-wrap">
                 {reply.body}
               </p>
@@ -79,7 +97,12 @@ export default async function MessagePage({ params }: { params: Promise<{ id: st
 
         <section aria-label="Prepared records" className="grid gap-4">
           {message.drafts.map((draft) => (
-            <DraftSheet key={draft.id} draft={draft} staff={staff} />
+            <DraftSheet
+              key={draft.id}
+              draft={draft}
+              staff={staff}
+              chat={chatWith(message, draft)}
+            />
           ))}
           {message.drafts.length === 0 && (
             <div className="sheet p-5 sm:p-7">
@@ -97,6 +120,13 @@ export default async function MessagePage({ params }: { params: Promise<{ id: st
       </div>
     </>
   );
+}
+
+/** Whether the sender still has to answer these questions on our own page. */
+function chatWith({ fromChat, replies }: MessageDetail, { openQuestions }: DraftView): ChatWith {
+  if (!fromChat) return 'none';
+  const asked = replies.findLast(({ addedBy }) => addedBy === null)?.questions ?? [];
+  return openQuestions.every((question) => asked.includes(question)) ? 'answered' : 'waiting';
 }
 
 function NoDraft({ message, reading }: { message: MessageDetail; reading: boolean }) {

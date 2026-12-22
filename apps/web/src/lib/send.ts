@@ -1,6 +1,6 @@
-/** Sends a change from the browser. Rejects with a message that can be shown to staff. */
+/** Asks the API from the browser. Rejects with a message that can be shown to people. */
 export async function send<T = void>(
-  method: 'POST' | 'PATCH',
+  method: 'GET' | 'POST' | 'PATCH',
   path: string,
   body?: FormData | object,
 ): Promise<T> {

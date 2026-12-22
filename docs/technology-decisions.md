@@ -351,6 +351,15 @@ This adds no new services, keeps jobs consistent with the data they belong to, a
 - **Read-only:** the server offers exactly the agent's five lookup tools, from the same list in the code. The plan allowed tools that create proposals, but nothing needs them, and leaving them out means a leaked token cannot fill the staff's review queue. It can still read names, plots and dues, so the token must be kept secret.
 - Vercel's `mcp-handler` 2.6.0 (built on `@modelcontextprotocol/server ^2`) was considered. It targets Web `Request` handlers such as Next.js, so it would need an extra adapter in Express-based NestJS. The planned `@modelcontextprotocol/express` 2.0.3 was dropped: it creates its own Express app and checks the `Host` header, while Nest already has an Express app and the token on every request makes the `Host` check unnecessary.
 
+### Sender page
+
+Real WhatsApp needs a Meta business account and a phone number, so the demo has its own page for senders at `/send`. It uses the same intake, job queue and agent as every other message. A WhatsApp webhook would later call the same services.
+
+- **Identity:** a random token in an HttpOnly cookie, separate from the staff login. The database holds only its hash. The name and phone number are what the sender typed, not verified.
+- **What a sender sees:** their own messages and files, fixed questions, and the numbers of approved records. The agent words its own questions and may name owners it looked up, so its wording is never shown there.
+- **Limits:** 20 messages a day for one conversation and 60 for all together, because anyone can open the page and the AI allowance is small. When the total is reached, the page is closed until the next day while staff can still add messages. A public launch would also need a limit per visitor, for example in the Vercel firewall.
+- **Answers are text only.** Voice notes and photos can start a message.
+
 ### 5.7 Environments, secrets, regions
 
 | Environment | Trigger                      | Database                | Blob                 | Protection                   |

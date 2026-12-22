@@ -1,17 +1,11 @@
 'use client';
 
-import {
-  MESSAGE_CHANNELS,
-  normalizePkPhone,
-  UPLOAD_LIMITS,
-  type MessageReceipt,
-} from '@one-inbox/shared';
+import { MESSAGE_CHANNELS, normalizePkPhone, type MessageReceipt } from '@one-inbox/shared';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 import { CHANNEL_LABELS } from '@/lib/format';
-import { shrinkImage } from '@/lib/images';
 import { messageOf, send } from '@/lib/send';
-import { VoiceRecorder } from './voice-recorder';
+import { AttachFiles, problemWithFiles } from './attach-files';
 
 export function NewMessage() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -47,12 +41,6 @@ function MessageForm({ onCancel }: { onCancel: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
-  async function addFiles(added: readonly File[]) {
-    setError(null);
-    const ready = await Promise.all(added.map(shrinkImage));
-    setFiles((current) => [...current, ...ready]);
-  }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -63,12 +51,8 @@ function MessageForm({ onCancel }: { onCancel: () => void }) {
     if (phone !== '' && normalizePkPhone(phone) === null) {
       return setError('That phone number is not complete. Example: 0321-4455667');
     }
-    if (files.length > UPLOAD_LIMITS.maxFiles) {
-      return setError(`Please add at most ${UPLOAD_LIMITS.maxFiles} files.`);
-    }
-    if (files.reduce((sum, { size }) => sum + size, 0) > UPLOAD_LIMITS.maxTotalBytes) {
-      return setError('The files are larger than 4 MB together. Please remove one.');
-    }
+    const problem = problemWithFiles(files);
+    if (problem !== null) return setError(problem);
     for (const file of files) form.append('files', file);
     setSending(true);
     setError(null);
@@ -91,42 +75,7 @@ function MessageForm({ onCancel }: { onCancel: () => void }) {
       </label>
       <textarea id="body" name="body" rows={5} maxLength={10_000} className="input mt-1.5" />
 
-      <div className="mt-3 flex flex-wrap items-center gap-4">
-        <VoiceRecorder onRecorded={(file) => void addFiles([file])} />
-        <label className="block-button cursor-pointer focus-within:outline-3 focus-within:outline-offset-2">
-          Add photo or audio
-          <input
-            type="file"
-            multiple
-            accept="image/jpeg,image/png,image/webp,audio/*"
-            className="sr-only"
-            onChange={(event) => {
-              void addFiles([...(event.target.files ?? [])]);
-              event.target.value = '';
-            }}
-          />
-        </label>
-      </div>
-      {files.length > 0 && (
-        <ul className="mt-4 divide-y divide-kerb border-y border-kerb">
-          {files.map((file, index) => (
-            <li key={`${file.name}-${index}`} className="flex items-center gap-4">
-              <span className="min-w-0 flex-1 truncate">{file.name}</span>
-              <span className="text-sm text-pencil tabular-nums">
-                {Math.max(1, Math.round(file.size / 1024))} KB
-              </span>
-              <button
-                type="button"
-                className="text-link min-h-11"
-                aria-label={`Remove ${file.name}`}
-                onClick={() => setFiles(files.filter((_, other) => other !== index))}
-              >
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <AttachFiles files={files} onChange={setFiles} />
 
       <details className="mt-4">
         <summary className="text-link min-h-11 py-2 font-medium">Who sent it? (optional)</summary>
@@ -181,6 +130,13 @@ function MessageForm({ onCancel }: { onCancel: () => void }) {
           Cancel
         </button>
       </div>
+      <p className="mt-5 border-t border-kerb pt-4 text-pencil">
+        Senders can also write to you themselves on the{' '}
+        <a href="/send" target="_blank" className="text-link">
+          sender page
+        </a>
+        .
+      </p>
     </form>
   );
 }

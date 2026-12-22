@@ -20,13 +20,15 @@ import {
   type StaffView,
 } from '@one-inbox/shared';
 import { MESSAGE_WARNINGS, recheckDraft } from '../agent/draft-checks.js';
-import { MessageProcessor, pakistanDate } from '../agent/message-processor.service.js';
+import { pakistanDate } from '../agent/message-processor.service.js';
 import { auditStaff } from '../audit/audit.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Draft, Prisma } from '../generated/prisma/client.js';
 import { cancelPausedJobs, countOpenJobs } from '../jobs/open-jobs.js';
-import { statusOfDrafts, visibleMessages } from '../inbox/visibility.js';
+import { visibleMessages } from '../inbox/visibility.js';
 import { LookupService } from '../lookup/lookup.service.js';
+import { AnswersService } from './answers.service.js';
+import { updateMessageStatus } from './message-status.js';
 
 type Transaction = Prisma.TransactionClient;
 
@@ -36,7 +38,7 @@ export class ReviewService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly lookup: LookupService,
-    private readonly processor: MessageProcessor,
+    private readonly answers: AnswersService,
   ) {}
 
   async edit(staff: StaffView, draftId: string, edit: EditDraft): Promise<void> {
@@ -196,44 +198,28 @@ export class ReviewService {
     const draft = await this.prisma.$transaction(async (tx) => {
       const open = await openDraft(tx, staff, draftId, version);
       await tx.messageReply.create({
-        data: { messageId: open.messageId, body: text, addedById: staff.id },
+        data: {
+          messageId: open.messageId,
+          body: text,
+          questions: open.openQuestions,
+          addedById: staff.id,
+        },
       });
       const message = { type: 'message', id: open.messageId } as const;
       await auditStaff(tx, staff, 'message.reply_added', message);
       return open;
     });
 
-    const answer = await this.processor.readReply(draft, text);
-    if (answer === null || answer === 'limited') {
-      const stillMissing = draft.openQuestions.length;
-      return { read: false, aiLimited: answer === 'limited', stillMissing };
+    const answer = await this.answers.fillIn([draft]);
+    if (answer.result === 'outdated') {
+      throw new ConflictException('Someone changed this draft. Reload the page to see it.');
     }
-
-    await this.prisma.$transaction(async (tx) => {
-      await openDraft(tx, staff, draftId, version);
-      await tx.draft.update({
-        where: { id: draftId },
-        data: {
-          payload: answer.payload,
-          summary: answer.summary,
-          openQuestions: answer.openQuestions,
-          warnings: answer.warnings,
-          status: answer.openQuestions.length > 0 ? 'NEEDS_INFO' : 'PENDING_REVIEW',
-          version: { increment: 1 },
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          actorType: 'AGENT',
-          action: 'draft.answer_filled',
-          entityType: 'draft',
-          entityId: draftId,
-          data: { before: draft.payload ?? {}, after: answer.payload },
-        },
-      });
-      await updateMessageStatus(tx, draft.messageId);
-    });
-    return { read: true, aiLimited: false, stillMissing: answer.openQuestions.length };
+    const read = answer.result === 'filled';
+    return {
+      read,
+      aiLimited: answer.result === 'limited',
+      stillMissing: read ? answer.stillMissing : draft.openQuestions.length,
+    };
   }
 
   /** Closes a message that needs no record, such as spam or a photo nobody can read. */
@@ -336,14 +322,6 @@ async function linkToRegister(
     }
   }
   return { plotId: plot?.id ?? null, ownerId: plot?.ownerId ?? null, dealerId };
-}
-
-async function updateMessageStatus(tx: Transaction, messageId: string): Promise<void> {
-  const drafts = await tx.draft.findMany({ where: { messageId }, select: { status: true } });
-  await tx.message.update({
-    where: { id: messageId },
-    data: { status: statusOfDrafts(drafts) },
-  });
 }
 
 function auditDraft(

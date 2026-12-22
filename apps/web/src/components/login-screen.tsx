@@ -1,6 +1,7 @@
 'use client';
 
 import { DEPARTMENT_CODES, type Department, type StaffView } from '@one-inbox/shared';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { SHORT_NAMES } from '@/lib/departments';
@@ -138,7 +139,13 @@ export function LoginScreen({ demo }: { demo: Demo | null }) {
             {state === 'waiting' ? 'Log in' : 'Opening the inbox'}
           </button>
 
-          <details className="mt-6">
+          <p className="mt-6">
+            Not staff?{' '}
+            <Link href="/send" className="text-link font-medium">
+              Send us a message
+            </Link>
+          </p>
+          <details className="mt-2">
             <summary className="text-link min-h-11 py-2 font-medium">
               No account, or forgot your password?
             </summary>

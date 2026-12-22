@@ -69,5 +69,5 @@ export const CHANNEL_LABELS: Readonly<Record<MessageChannel, string>> = {
   WHATSAPP: 'WhatsApp',
   SMS: 'SMS',
   EMAIL: 'Email',
-  WEB: 'Web form',
+  WEB: 'Website',
 };

@@ -10,12 +10,15 @@ import {
   checkProposal,
   INSTRUCTIONS_WARNING,
   MESSAGE_WARNINGS,
+  standardQuestions,
   TOO_LONG_WARNING,
   UNREADABLE_WARNING,
   type CheckedDraft,
 } from './draft-checks.js';
 
 const MAX_TEXT_LENGTH = 6_000;
+/** Of these, answers take at most this many, so that some of the first message always remains. */
+const MAX_ANSWERS_LENGTH = 5_000;
 
 /**
  * - failed: worth trying again, for example because the AI service was unavailable
@@ -24,6 +27,13 @@ const MAX_TEXT_LENGTH = 6_000;
  * - skipped: already processed, or being processed elsewhere
  */
 export type ProcessResult = 'processed' | 'failed' | 'limited' | 'unprocessable' | 'skipped';
+
+/** What an answer of the sender changes. */
+export interface ReadAnswer {
+  readonly changes: readonly { readonly draft: Draft; readonly change: CheckedDraft }[];
+  /** Further requests that only became clear with the answer. */
+  readonly added: readonly CheckedDraft[];
+}
 
 class UnprocessableMessageError extends Error {}
 
@@ -75,7 +85,7 @@ export class MessageProcessor {
 
       const drafts: CheckedDraft[] = [];
       for (const record of output.records) {
-        const draft = await checkProposal(record, output.input, this.lookup);
+        const draft = await this.check(record, output.input, message);
         if (output.ordersFound) {
           draft.warnings.unshift(INSTRUCTIONS_WARNING);
         }
@@ -101,48 +111,80 @@ export class MessageProcessor {
   }
 
   /**
-   * Reads the sender's answer together with the original message, and returns the draft with its
-   * empty details filled in. Returns null when the AI is unavailable or finds nothing that fits,
-   * and 'limited' when its allowance is used up.
+   * Reads the stored answers of the sender together with the original message, and fills in the
+   * empty details of these drafts, which belong to one message. Returns null when the AI is
+   * unavailable or finds nothing that fits, and 'limited' when its allowance is used up.
+   *
+   * After "Salam", the answer says for the first time what it is about. With mayChangeType, a
+   * draft that nobody has changed yet then becomes the right type, in the right department.
    */
-  async readReply(draft: Draft, answer: string): Promise<CheckedDraft | 'limited' | null> {
-    const { messageId, recordType } = draft;
+  async readAnswer(
+    drafts: readonly [Draft, ...Draft[]],
+    { mayChangeType = false }: { mayChangeType?: boolean } = {},
+  ): Promise<ReadAnswer | 'limited' | null> {
+    const { messageId } = drafts[0];
     const log = new RunLog();
     const run = await this.prisma.agentRun.create({ data: { messageId, model: '' } });
     try {
       const message = await this.prisma.message.findUniqueOrThrow({
         where: { id: messageId },
-        include: { attachments: { orderBy: { createdAt: 'asc' } } },
+        include: {
+          attachments: { orderBy: { createdAt: 'asc' } },
+          replies: { orderBy: { createdAt: 'asc' } },
+        },
       });
-      // The answer comes last and is never cut off, however long the message is.
-      const later = `\n\n[We asked]\n${draft.openQuestions.join('\n')}\n\n[Sender's later answer]\n${answer}`;
-      const original = describeContent(message).slice(0, MAX_TEXT_LENGTH - later.length);
-      const input = toAgentInput(message, original + later);
+      // The answers come last and are never cut off by a long message.
+      const answers = message.replies
+        .map(
+          ({ questions, body }) =>
+            `\n\n[We asked]\n${questions.join('\n')}\n\n[Sender's later answer]\n${body}`,
+        )
+        .join('')
+        .slice(-MAX_ANSWERS_LENGTH);
+      const original = describeContent(message).slice(0, MAX_TEXT_LENGTH - answers.length);
+      const input = toAgentInput(message, original + answers);
       const output = await this.agent.run(input, log);
 
-      const current = RECORD_PAYLOAD_SCHEMAS[recordType].parse(draft.payload);
-      const proposal = closestProposal(output.records, recordType, current);
-      const filled =
-        proposal === null
-          ? null
-          : await checkProposal(
-              {
-                ...proposal,
-                payload: fillEmpty(current, proposal.payload),
-                // Staff may have reworded the summary of a draft they changed.
-                summary: draft.version === 1 ? proposal.summary : draft.summary,
-              } as Proposal,
-              output.input,
-              this.lookup,
-            );
+      const changes: { draft: Draft; change: CheckedDraft }[] = [];
+      const left = [...output.records];
+      for (const draft of drafts) {
+        const current = RECORD_PAYLOAD_SCHEMAS[draft.recordType].parse(draft.payload);
+        const proposal = closestProposal(left, draft.recordType, current);
+        if (proposal === null) continue;
+        left.splice(left.indexOf(proposal), 1);
+        const filled = {
+          ...proposal,
+          payload: fillEmpty(current, proposal.payload),
+          // Staff may have reworded the summary of a draft they changed.
+          summary: draft.version === 1 ? proposal.summary : draft.summary,
+        } as Proposal;
+        changes.push({ draft, change: await this.check(filled, output.input, message) });
+      }
+      const added: CheckedDraft[] = [];
+      const [draft, ...otherDrafts] = drafts;
+      const unchanged = otherDrafts.length === 0 && draft.version === 1;
+      if (mayChangeType && changes.length === 0 && unchanged) {
+        const [change, ...rest] = await Promise.all(
+          left.map((record) => this.check(record, output.input, message)),
+        );
+        if (change !== undefined) changes.push({ draft, change });
+        added.push(...rest);
+      }
       await this.prisma.agentRun.update({
         where: { id: run.id },
         data: { ...runDetails(log), status: 'SUCCEEDED' },
       });
-      if (filled === null) return null;
-      const about = draft.warnings.filter((warning) => MESSAGE_WARNINGS.has(warning));
+      if (changes.length === 0) return null;
+      const about = drafts[0].warnings.filter((warning) => MESSAGE_WARNINGS.has(warning));
       if (output.ordersFound) about.unshift(INSTRUCTIONS_WARNING);
-      return { ...filled, warnings: [...new Set([...about, ...filled.warnings])] };
+      const withWarnings = (change: CheckedDraft): CheckedDraft => ({
+        ...change,
+        warnings: [...new Set([...about, ...change.warnings])],
+      });
+      return {
+        changes: changes.map(({ draft, change }) => ({ draft, change: withWarnings(change) })),
+        added: added.map(withWarnings),
+      };
     } catch (error) {
       this.logger.error(
         `Reading an answer to message ${messageId} failed`,
@@ -154,6 +196,17 @@ export class MessageProcessor {
       });
       return error instanceof AiLimitError ? 'limited' : null;
     }
+  }
+
+  private async check(
+    proposal: Proposal,
+    input: AgentInput,
+    { chatHash }: Message,
+  ): Promise<CheckedDraft> {
+    const draft = await checkProposal(proposal, input, this.lookup);
+    if (chatHash === null) return draft;
+    // Staff see the same questions that the sender is asked.
+    return { ...draft, openQuestions: standardQuestions(draft.recordType, draft.payload) };
   }
 
   private async saveDrafts(

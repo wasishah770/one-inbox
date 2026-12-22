@@ -13,14 +13,22 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { send } from '@/lib/send';
-import { AskSender } from './ask-sender';
+import { AskSender, type ChatWith } from './ask-sender';
 import { DraftForm, Facts, type DraftChanges } from './draft-fields';
 import { Problem } from './problem';
 import { Tag } from './tag';
 import { useAction } from './use-action';
 
 /** One drafted record, with the decision staff can take about it. */
-export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffView }) {
+export function DraftSheet({
+  draft,
+  staff,
+  chat,
+}: {
+  draft: DraftView;
+  staff: StaffView;
+  chat: ChatWith;
+}) {
   const router = useRouter();
   const [mode, setMode] = useState<'view' | 'edit' | 'reject'>('view');
   // Kept from the moment editing began, so that a change someone else makes meanwhile is noticed
@@ -97,7 +105,9 @@ export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffVie
         </div>
       )}
 
-      {!decided && draft.openQuestions.length > 0 && mode === 'view' && <AskSender draft={draft} />}
+      {!decided && draft.openQuestions.length > 0 && mode === 'view' && (
+        <AskSender draft={draft} chat={chat} />
+      )}
 
       <div>
         {mode === 'edit' ? (

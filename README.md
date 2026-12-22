@@ -17,6 +17,7 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 | Inbox API with voice notes, images and background processing | Done  |
 | Staff accounts, login, review screens and records            | Done  |
 | MCP server for other AI applications                         | Done  |
+| Page where senders write and answer the follow-up questions  | Done  |
 | Accuracy test set                                            | Done  |
 | Full Docker Compose for local runs                           | Done  |
 | Online on Vercel                                             | Done  |
@@ -104,16 +105,27 @@ An admin sees a building for each department, with a pile of letters for the dra
 
 With **New message** you can add a text, record a voice note, or upload photos.
 
-| Situation                                  | What to do                                                                                                                                    |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Details are missing                        | Copy the questions, send them to the sender, and paste the answer. The AI fills only the empty details                                        |
-| The AI could not read a message            | **Try again**, or **Fill it in by hand**                                                                                                      |
-| "The free AI requests are used up for now" | Nothing is broken. The messages are saved, and the AI reads them when someone opens the inbox after the time shown. Or **Fill it in by hand** |
-| The AI overlooked something                | **Add another record**                                                                                                                        |
-| It belongs to another department           | **Edit** it and change the type                                                                                                               |
-| The message needs no record                | **No record needed**                                                                                                                          |
-| It was rejected by mistake                 | **Undo the rejection**                                                                                                                        |
-| A record was approved by mistake           | Open it under **Records** and cancel it with a reason. A cancelled booking makes its plot available for sale again                            |
+**See both sides of a conversation**
+
+No WhatsApp, SMS or email account is connected. Instead, senders have their own page at `/send`, which needs no login:
+
+1. Open `/send` in one window and the inbox in another. Both work in the same browser.
+2. Write as a resident, for example "Salam, maine 5 Dec ko installment jama karwa di thi phir bhi late fee lagi hai."
+3. The plot is missing, so the page asks "Plot number kya hai?" instead of guessing. Answer "A-133".
+4. The inbox shows the message with the question, the answer, and the completed draft. **Approve** it, and the sender sees the number of the record.
+
+The sender never sees a draft, or anything the AI looked up. An answer that does not help goes to staff; the page does not ask the same question twice.
+
+| Situation                                  | What to do                                                                                                                                                           |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Details are missing                        | On the sender page the AI asks by itself. For other messages, copy the questions, send them to the sender, and paste the answer. The AI fills only the empty details |
+| The AI could not read a message            | **Try again**, or **Fill it in by hand**                                                                                                                             |
+| "The free AI requests are used up for now" | Nothing is broken. The messages are saved, and the AI reads them when someone opens the inbox after the time shown. Or **Fill it in by hand**                        |
+| The AI overlooked something                | **Add another record**                                                                                                                                               |
+| It belongs to another department           | **Edit** it and change the type                                                                                                                                      |
+| The message needs no record                | **No record needed**                                                                                                                                                 |
+| It was rejected by mistake                 | **Undo the rejection**                                                                                                                                               |
+| A record was approved by mistake           | Open it under **Records** and cancel it with a reason. A cancelled booking makes its plot available for sale again                                                   |
 
 **History and sources** below a message shows who did what, and what the AI looked up.
 
@@ -178,6 +190,8 @@ curl -b cookies.txt -F "channel=WHATSAPP" -F "body=Salam, A-133 ki slip" -F "fil
 | `POST /v1/drafts/:id/reply`       | Store the sender's answer and fill the empty details from it              |
 | `POST /v1/messages/:id/drafts`    | Add a draft written by hand                                               |
 | `POST /v1/messages/:id/dismiss`   | Close a message that needs no record                                      |
+| `GET /v1/chat`                    | The conversation of the sender with this cookie (no login)                |
+| `POST /v1/chat`                   | Send a message on the sender page, or answer its question (no login)      |
 | `GET /v1/records`                 | Approved records. Filters: `status`, `department`, `q`, `page`, `limit`   |
 | `GET /v1/records/:id`             | One record with all its details                                           |
 | `POST /v1/records/:id/close`      | Mark a record as done, or cancel it with a reason                         |

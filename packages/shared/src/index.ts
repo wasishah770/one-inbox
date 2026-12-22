@@ -46,6 +46,14 @@ export {
   type ReplyView,
   type Stage,
 } from './inbox.js';
+export {
+  CHAT_TEXT_LENGTH,
+  ChatMessageSchema,
+  type ChatItem,
+  type ChatMessage,
+  type ChatState,
+  type ChatView,
+} from './chat.js';
 export { PAGE_SIZE, type Page } from './paging.js';
 export {
   ApproveDraftSchema,
