@@ -1,5 +1,6 @@
 import {
   createParamDecorator,
+  ForbiddenException,
   Injectable,
   SetMetadata,
   UnauthorizedException,
@@ -18,6 +19,11 @@ const IS_PUBLIC = 'isPublic';
 /** Opens a route to people who are not logged in. Every other route needs a session. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
+const ADMIN_ONLY = 'adminOnly';
+
+/** Closes a route to everyone but admins. */
+export const AdminOnly = () => SetMetadata(ADMIN_ONLY, true);
+
 type StaffRequest = Request & { staff?: StaffView };
 
 /** The logged-in staff member. */
@@ -35,18 +41,22 @@ export class AuthGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const isPublic = this.reflector.getAllAndOverride<boolean | undefined>(IS_PUBLIC, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    if (isPublic === true) return true;
+    if (this.isMarked(IS_PUBLIC, context)) return true;
 
     const request = context.switchToHttp().getRequest<StaffRequest>();
     const token = readSessionToken(request);
     const staff = token === null ? null : await this.auth.findStaff(token);
     if (staff === null) throw new UnauthorizedException('Please log in');
+    if (staff.role !== 'ADMIN' && this.isMarked(ADMIN_ONLY, context)) {
+      throw new ForbiddenException('Only admins can do this');
+    }
     request.staff = staff;
     return true;
+  }
+
+  private isMarked(key: string, context: ExecutionContext): boolean {
+    const targets = [context.getHandler(), context.getClass()];
+    return this.reflector.getAllAndOverride<boolean | undefined>(key, targets) === true;
   }
 }
 

@@ -11,13 +11,19 @@ const MARKS: Readonly<Record<MessageStatus, string>> = {
   FAILED: 'bg-alarm',
 };
 
-export function StatusMark({ status }: { status: MessageStatus }) {
+export function StatusMark({
+  status,
+  label = STATUS_LABELS[status],
+}: {
+  status: MessageStatus;
+  label?: string;
+}) {
   return (
     <span
       className={`inline-flex items-center gap-2 font-semibold ${status === 'FAILED' ? 'text-alarm' : ''}`}
     >
       <span aria-hidden className={`size-3 flex-none ${MARKS[status]}`} />
-      {STATUS_LABELS[status]}
+      {label}
     </span>
   );
 }

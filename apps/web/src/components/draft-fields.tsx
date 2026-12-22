@@ -24,29 +24,28 @@ import {
   type PromiseForm,
 } from '@/lib/fields';
 import { formatDate } from '@/lib/format';
+import { Problem } from './problem';
 
 function isRequired(recordType: RecordType, name: string): boolean {
   return (REQUIRED_FIELDS[recordType] as readonly string[]).includes(name);
 }
 
-/** The drafted facts, as staff read them. */
-export function DraftFacts({ draft }: { draft: DraftView }) {
-  const values = draft.payload as Readonly<Record<string, unknown>>;
+/** The facts of a draft or a record, as staff read them. */
+export function Facts({ recordType, payload }: Pick<DraftView, 'recordType' | 'payload'>) {
+  const values = payload as Readonly<Record<string, unknown>>;
   return (
     <dl className="grid gap-x-8 sm:grid-cols-2">
-      {fieldsOf(draft.recordType).map((name) => {
+      {fieldsOf(recordType).map((name) => {
         const { label, kind } = FIELDS[name];
         const text = displayValue(name, values[name]);
-        const required = isRequired(draft.recordType, name);
+        const required = isRequired(recordType, name);
         const wide = kind === 'longText' || kind === 'promises';
         return (
           <div key={name} className={`border-t border-kerb py-2.5 ${wide ? 'sm:col-span-2' : ''}`}>
             <dt className="text-sm text-pencil">{label}</dt>
             <dd className="min-h-6 text-[17px] font-medium break-words" dir="auto">
-              {kind === 'promises' &&
-              'promises' in draft.payload &&
-              draft.payload.promises.length > 0
-                ? draft.payload.promises.map((promise, index) => (
+              {kind === 'promises' && 'promises' in payload && payload.promises.length > 0
+                ? payload.promises.map((promise, index) => (
                     <span key={index} className="block">
                       {[
                         promise.amountPkr === null ? null : displayMoney(promise.amountPkr),
@@ -71,43 +70,47 @@ export function DraftFacts({ draft }: { draft: DraftView }) {
 }
 
 export interface DraftChanges {
-  readonly version: number;
   readonly recordType: RecordType;
   readonly summary: string;
   readonly payload: unknown;
 }
 
-/** The same facts as inputs. Changing the record type also moves the draft to its department. */
+/** The same facts as inputs, or empty inputs for a new draft. Changing the record type also moves the draft to its department. */
 export function DraftForm({
-  draft,
+  start,
   staff,
   busy,
   error,
+  saveLabel,
   onSave,
   onCancel,
 }: {
-  draft: DraftView;
+  start: Pick<DraftView, 'recordType' | 'summary'> & {
+    readonly payload: DraftView['payload'] | null;
+  };
   staff: StaffView;
   busy: boolean;
   error: string | null;
+  saveLabel: string;
   onSave: (changes: DraftChanges) => void;
   onCancel: () => void;
 }) {
   const id = useId();
-  // The version is kept from the moment editing began, so that a change someone else makes
-  // meanwhile is noticed instead of overwritten.
-  const [version] = useState(draft.version);
-  const [recordType, setRecordType] = useState(draft.recordType);
-  const [summary, setSummary] = useState(draft.summary);
-  const [form, setForm] = useState<Form>(() => toForm(draft.payload));
+  const [recordType, setRecordType] = useState(start.recordType);
+  const [summary, setSummary] = useState(start.summary);
+  const [form, setForm] = useState<Form>(() =>
+    start.payload === null ? { values: {}, promises: [] } : toForm(start.payload),
+  );
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const result = fromForm(recordType, form);
-    if (!result.ok) return setErrors(result.errors);
-    setErrors({});
-    onSave({ version, recordType, summary, payload: result.payload });
+    const missingSummary = summary.trim() === '' ? { summary: 'Write one short sentence' } : {};
+    const found = { ...missingSummary, ...(result.ok ? {} : result.errors) };
+    setErrors(found);
+    if (!result.ok || Object.keys(found).length > 0) return;
+    onSave({ recordType, summary, payload: result.payload });
   }
 
   function setPromise(index: number, change: Partial<PromiseForm>) {
@@ -159,7 +162,7 @@ export function DraftForm({
         </div>
         <div className="sm:col-span-2">
           <label htmlFor={`${id}-summary`} className="block text-sm font-semibold">
-            Summary
+            Summary, in one sentence
           </label>
           <textarea
             id={`${id}-summary`}
@@ -169,7 +172,9 @@ export function DraftForm({
             required
             value={summary}
             onChange={(event) => setSummary(event.target.value)}
+            {...invalid('summary')}
           />
+          {problem('summary')}
         </div>
 
         {fieldsOf(recordType).map((name) => {
@@ -275,14 +280,10 @@ export function DraftForm({
         })}
       </div>
 
-      {error !== null && (
-        <p role="alert" className="mt-5 font-medium text-alarm">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       <div className="mt-6 flex flex-wrap items-center gap-5 pb-1">
         <button type="submit" disabled={busy} className="block-button block-button-primary">
-          {busy ? 'Saving' : 'Save changes'}
+          {busy ? 'Saving' : saveLabel}
         </button>
         <button
           type="button"

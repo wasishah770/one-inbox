@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DepartmentSchema, type Department } from './departments.js';
+import { DEPARTMENT_CODES, DepartmentSchema, type Department } from './departments.js';
 import {
   RECORD_PAYLOAD_SCHEMAS,
   RECORD_TYPES,
@@ -53,28 +53,50 @@ export const RECORD_TYPE_LABELS: Readonly<Record<RecordType, string>> = {
 /** The version the reviewer saw. If someone changed the draft since, the request is refused. */
 const version = z.number().int().positive();
 
-export const EditDraftSchema = z
-  .strictObject({
-    version,
-    recordType: z.enum(RECORD_TYPES),
-    summary: z.string().trim().min(1).max(500),
-    payload: z.unknown(),
-  })
-  .transform((edit, context) => {
-    const result = RECORD_PAYLOAD_SCHEMAS[edit.recordType].safeParse(edit.payload);
-    if (!result.success) {
-      for (const issue of result.error.issues) {
-        context.addIssue({
-          code: 'custom',
-          message: issue.message,
-          path: ['payload', ...issue.path],
-        });
-      }
-      return z.NEVER;
+const draftFields = {
+  recordType: z.enum(RECORD_TYPES),
+  summary: z.string().trim().min(1, 'Please write a summary').max(500),
+  payload: z.unknown(),
+};
+
+/** Checks the payload against the chosen record type. */
+function withPayload<T extends { recordType: RecordType; payload: unknown }>(
+  draft: T,
+  context: z.core.$RefinementCtx,
+): Omit<T, 'payload'> & { payload: Proposal['payload'] } {
+  const result = RECORD_PAYLOAD_SCHEMAS[draft.recordType].safeParse(draft.payload);
+  if (!result.success) {
+    for (const issue of result.error.issues) {
+      context.addIssue({
+        code: 'custom',
+        message: issue.message,
+        path: ['payload', ...issue.path],
+      });
     }
-    return { ...edit, payload: result.data };
-  });
+    return z.NEVER;
+  }
+  return { ...draft, payload: result.data };
+}
+
+export const EditDraftSchema = z.strictObject({ version, ...draftFields }).transform(withPayload);
 export type EditDraft = z.output<typeof EditDraftSchema>;
+
+/** A draft that staff write themselves, for example when the AI could not read the message. */
+export const CreateDraftSchema = z.strictObject(draftFields).transform(withPayload);
+export type CreateDraft = z.output<typeof CreateDraftSchema>;
+
+/** The sender's answer to the open questions of a draft. */
+export const ReplySchema = z.strictObject({
+  version,
+  text: z.string().trim().min(1, 'Paste the answer first').max(2_000),
+});
+export type Reply = z.output<typeof ReplySchema>;
+
+export interface ReplyResult {
+  /** False if the AI could not read the answer. It is stored either way. */
+  readonly read: boolean;
+  readonly stillMissing: number;
+}
 
 export const ApproveDraftSchema = z.strictObject({ version });
 export type ApproveDraft = z.output<typeof ApproveDraftSchema>;
@@ -108,7 +130,42 @@ export function recordReference(department: Department, serial: number): string 
   return `${REFERENCE_PREFIX[department]}-${String(serial).padStart(6, '0')}`;
 }
 
+/** Reads a record number the way people type it: "SAL-000042", "sal 42". */
+export function parseRecordReference(
+  input: string,
+): { department: Department; serial: number } | null {
+  const [, prefix, serial] = /^([a-z]{2,3})[\s-]*(\d{1,9})$/i.exec(input.trim()) ?? [];
+  if (prefix === undefined || serial === undefined) return null;
+  const department = DEPARTMENT_CODES.find(
+    (code) => REFERENCE_PREFIX[code] === prefix.toUpperCase(),
+  );
+  return department === undefined ? null : { department, serial: Number(serial) };
+}
+
+/** What happened to an official record after its approval. */
+export const RECORD_STATUSES = ['OPEN', 'DONE', 'CANCELLED'] as const;
+export type RecordStatus = (typeof RECORD_STATUSES)[number];
+
+export const CloseRecordSchema = z
+  .strictObject({
+    outcome: z.enum(['DONE', 'CANCELLED']),
+    note: z.string().trim().max(1_000).default(''),
+  })
+  .refine(({ outcome, note }) => outcome === 'DONE' || note.length >= 3, {
+    path: ['note'],
+    error: 'Please give a reason',
+  });
+export type CloseRecord = z.output<typeof CloseRecordSchema>;
+
 export const ListRecordsSchema = z.strictObject({
+  status: z.enum(RECORD_STATUSES).optional(),
+  /** Finds a number such as SAL-000042, a plot, or words of the summary. */
+  q: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .transform((value) => (value === '' ? undefined : value)),
   department: DepartmentSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.uuid().optional(),
@@ -122,12 +179,24 @@ export interface RecordView {
   readonly recordType: RecordType;
   readonly summary: string;
   readonly plotCode: string | null;
+  /** The main amount of the record, if it has one. */
+  readonly amountPkr: number | null;
+  readonly status: RecordStatus;
   readonly approvedBy: string;
   readonly approvedAt: string;
   readonly messageId: string;
 }
 
+export interface RecordDetail extends RecordView {
+  readonly payload: Proposal['payload'];
+  readonly closedBy: string | null;
+  readonly closedAt: string | null;
+  readonly closeNote: string | null;
+}
+
 export interface RecordPage {
+  /** Records per status, for the same department and search. */
+  readonly counts: Readonly<Record<RecordStatus, number>>;
   readonly items: readonly RecordView[];
   readonly nextCursor: string | null;
 }

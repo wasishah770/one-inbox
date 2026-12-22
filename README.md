@@ -4,7 +4,7 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 
 ![The login page: a scale model of the housing society](docs/images/login.jpg)
 
-![The inbox, with one building for each department](docs/images/inbox.jpg)
+![The inbox: three steps, and a table that says what to do next](docs/images/inbox.jpg)
 
 ## Status
 
@@ -13,7 +13,7 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 | PostgreSQL schema, sample data, local database in Docker              | Done    |
 | AI agent with lookup tools and checks                                 | Done    |
 | Inbox API with voice notes, images and background processing          | Done    |
-| Staff login and review screens                                        | Done    |
+| Staff accounts, login, review screens and records                     | Done    |
 | MCP server, accuracy test set, full Docker Compose, Vercel deployment | Planned |
 
 ## What you need
@@ -71,12 +71,40 @@ Press `Ctrl+C` to stop the app. `docker compose stop` stops the database and kee
 
 ## Use it
 
-1. Open a message in the inbox and choose **Read this message**. The sample messages wait for this click, because every message uses some of the free AI allowance.
-2. After a few seconds the drafts appear next to the original message. Warnings are red. Questions for the sender are yellow and can be copied into a reply.
-3. **Approve** the draft, **Edit** it, or **Reject** it with a reason. A draft with missing details cannot be approved until they are filled in.
-4. Approved drafts get a number such as `SAL-000001` and appear under **Records**.
+The inbox has three steps, and every row says what to do next.
 
-With **New message** you can add a text, record a voice note, or upload photos. New messages are read at once.
+1. **New:** choose **Have the AI read it**. Only the sample messages wait for this click, because every message uses some of the free AI allowance. Messages you add yourself are read at once.
+2. **To check:** open the message and compare the draft with the original. Warnings are red. Then **Approve** it, **Edit** it, or **Reject** it with a reason.
+3. **Done:** an approved draft is now an official record with a number such as `SAL-000001`.
+
+With **New message** you can add a text, record a voice note, or upload photos.
+
+**When something is missing or goes wrong**
+
+| Situation                        | What to do                                                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| A draft has missing details      | Copy the questions, send them to the sender, and paste the answer. The AI fills only the empty details             |
+| The AI could not read a message  | Try again, or write the draft yourself                                                                             |
+| The AI overlooked something      | **Add another draft** below the drafts                                                                             |
+| The draft is for someone else    | **Edit** it and change the kind of record. It moves to the right department                                        |
+| A message needs no record        | **Close it, no record needed**                                                                                     |
+| A draft was rejected by mistake  | **Open this draft again**                                                                                          |
+| A record is finished             | Open it under **Records** and mark it as done                                                                      |
+| A record was approved by mistake | Open it under **Records** and cancel it with a reason. A cancelled booking makes its plot available for sale again |
+
+Every message shows what happened to it and who did it.
+
+**Accounts**
+
+There is no public sign-up, because the inbox holds residents' data. An admin adds people:
+
+1. The admin opens **Team**, chooses **Add a person**, and gets a link.
+2. The admin sends that link to the person, for example on WhatsApp. It works once, for three days.
+3. The person opens it, chooses a password, and is logged in. The admin never sees the password.
+
+Someone who forgot their password gets a new link the same way. On the **Team** page an admin can also change a person's department or switch their account off, which logs them out at once. Everyone can change their own password by clicking their name.
+
+To try this on one computer, open the link in a private window. Otherwise it logs you out of the admin account.
 
 Sample messages:
 
@@ -103,22 +131,35 @@ curl -c cookies.txt -d email=ayesha.khan@staff.example -d password=one-inbox-dem
 curl -b cookies.txt -F "channel=WHATSAPP" -F "body=Salam, A-133 ki slip" -F "files=@slip.jpg" http://localhost:3001/v1/messages
 ```
 
-| Request                           | What it does                                                      |
-| --------------------------------- | ----------------------------------------------------------------- |
-| `POST /v1/auth/login`             | Log in. Five wrong passwords lock the account for five minutes    |
-| `POST /v1/auth/logout`            | Log out                                                           |
-| `GET /v1/auth/me`                 | The logged-in staff member                                        |
-| `POST /v1/messages`               | Receive a message, with up to four files (4 MB together)          |
-| `GET /v1/messages`                | List messages. Filters: `status`, `department`, `limit`, `cursor` |
-| `GET /v1/messages/:id`            | One message with its files, drafts, warnings and lookups          |
-| `POST /v1/messages/:id/process`   | Process a failed message again, or a sample message               |
-| `GET /v1/attachments/:id/content` | The original voice note or image                                  |
-| `GET /v1/overview`                | How many drafts wait in each department you work with             |
-| `PATCH /v1/drafts/:id`            | Correct a draft                                                   |
-| `POST /v1/drafts/:id/approve`     | Create the official record. A booking also reserves the plot      |
-| `POST /v1/drafts/:id/reject`      | Reject the draft, with a reason                                   |
-| `GET /v1/records`                 | Approved records. Filters: `department`, `limit`, `cursor`        |
-| `GET /v1/health/ready`            | Whether the API and its database work (no login)                  |
+| Request                           | What it does                                                              |
+| --------------------------------- | ------------------------------------------------------------------------- |
+| `POST /v1/auth/login`             | Log in. Five wrong passwords lock the account for five minutes            |
+| `POST /v1/auth/logout`            | Log out                                                                   |
+| `GET /v1/auth/me`                 | The logged-in staff member                                                |
+| `POST /v1/messages`               | Receive a message, with up to four files (4 MB together)                  |
+| `GET /v1/messages`                | List messages. Filters: `stage`, `department`, `q`, `limit`, `cursor`     |
+| `GET /v1/messages/:id`            | One message with its files, drafts, warnings and lookups                  |
+| `POST /v1/messages/:id/process`   | Process a failed message again, or a sample message                       |
+| `GET /v1/attachments/:id/content` | The original voice note or image                                          |
+| `GET /v1/overview`                | How many messages are in each step, and drafts wait in each department    |
+| `PATCH /v1/drafts/:id`            | Correct a draft                                                           |
+| `POST /v1/drafts/:id/approve`     | Create the official record. A booking also reserves the plot              |
+| `POST /v1/drafts/:id/reject`      | Reject the draft, with a reason                                           |
+| `POST /v1/drafts/:id/reopen`      | Take back a rejection                                                     |
+| `POST /v1/drafts/:id/reply`       | Store the sender's answer and fill the empty details from it              |
+| `POST /v1/messages/:id/drafts`    | Add a draft written by hand                                               |
+| `POST /v1/messages/:id/dismiss`   | Close a message that needs no record                                      |
+| `GET /v1/records`                 | Approved records. Filters: `status`, `department`, `q`, `limit`, `cursor` |
+| `GET /v1/records/:id`             | One record with all its details                                           |
+| `POST /v1/records/:id/close`      | Mark a record as done, or cancel it with a reason                         |
+| `POST /v1/records/:id/reopen`     | Put a record that was done back to work                                   |
+| `GET /v1/staff`, `POST /v1/staff` | List and add staff (admins only)                                          |
+| `PATCH /v1/staff/:id`             | Change a name or department, or switch an account on or off (admins only) |
+| `POST /v1/staff/:id/link`         | Make a new password link (admins only)                                    |
+| `POST /v1/auth/link`              | Whose password link this is (no login)                                    |
+| `POST /v1/auth/link/password`     | Choose a password with a link, and log in (no login)                      |
+| `POST /v1/auth/password`          | Change your own password                                                  |
+| `GET /v1/health/ready`            | Whether the API and its database work (no login)                          |
 
 ## Commands
 
@@ -167,6 +208,7 @@ Received messages are queued in the database, so none is lost if the app stops. 
 | `Invalid environment configuration`            | The message names the variable that is missing from `.env.local`                                     |
 | `database` is `down` on the health page        | Run `pnpm db:up`                                                                                     |
 | The login says "Wrong email or password"       | Run `pnpm db:seed`; it sets the password of sample staff who have none                               |
+| An error mentions a missing table or column    | Run `pnpm db:deploy`, then start the app again                                                       |
 | The page says the server did not answer        | Check the terminal of `pnpm dev` for an error, and that the database runs                            |
 | The agent reports error 401                    | The Groq key in `.env.local` is wrong                                                                |
 | The agent reports error 429                    | The free Groq limit is used up. Wait a while and try again                                           |

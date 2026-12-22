@@ -14,7 +14,8 @@ import {
 // The buildings above the inbox, one per column of the page, each with its waiting letters piled
 // up at the door. Admins see all six; other staff see their own.
 
-const SPACING = 6;
+/** How much of the scene fits in the height of the canvas, whatever its size. */
+const HALF_HEIGHT = 3.9;
 const MAX_LETTERS = 9;
 const REST_ANGLE = -0.5;
 
@@ -48,9 +49,8 @@ export function createDepartmentRow(
   scene.add(floor);
 
   const letter = envelopeModel();
-  const places = departments.map((department, index) => {
+  const places = departments.map((department) => {
     const group = new THREE.Group();
-    group.position.x = (index - (departments.length - 1) / 2) * SPACING;
     group.rotation.y = REST_ANGLE;
 
     const plinthMaterial = new THREE.MeshStandardMaterial({ color: COLORS.lot, roughness: 0.95 });
@@ -118,17 +118,20 @@ export function createDepartmentRow(
     const { clientWidth: width, clientHeight: height } = container;
     if (width === 0 || height === 0) return;
     renderer.setSize(width, height, false);
+    const halfWidth = (HALF_HEIGHT * width) / height;
     // The columns fill the width of the names below, so that each building stands above its own.
     // The canvas is a little wider than that, which leaves room for the last shadow.
     const columns = container.parentElement?.clientWidth ?? width;
-    const halfWidth = ((SPACING * departments.length) / 2) * (width / columns);
-    const halfHeight = (halfWidth * height) / width;
+    const spacing = ((columns / departments.length) * HALF_HEIGHT * 2) / height;
+    places.forEach(({ group }, index) => {
+      group.position.x = (index - (departments.length - 1) / 2) * spacing;
+    });
     const centre = 1.35;
     Object.assign(camera, {
       left: -halfWidth,
       right: halfWidth,
-      top: halfHeight + centre,
-      bottom: -halfHeight + centre,
+      top: HALF_HEIGHT + centre,
+      bottom: -HALF_HEIGHT + centre,
       near: 1,
       far: 160,
     });

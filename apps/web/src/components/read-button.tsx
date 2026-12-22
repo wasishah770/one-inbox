@@ -1,43 +1,39 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
-import { messageOf, send } from '@/lib/send';
+import { send } from '@/lib/send';
+import { Problem } from './problem';
+import { useAction } from './use-action';
 
-/** Starts the agent for a message that failed or was never read. */
-export function ReadButton({ messageId, label }: { messageId: string; label: string }) {
+/** Has the AI read messages that are new or failed. */
+export function ReadButton({
+  messageIds,
+  label,
+  asLink = false,
+}: {
+  messageIds: readonly string[];
+  label: string;
+  asLink?: boolean;
+}) {
   const router = useRouter();
-  const [sending, setSending] = useState(false);
-  const [refreshing, startRefresh] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const { run, busy, error } = useAction();
 
   async function start() {
-    setSending(true);
-    setError(null);
-    try {
-      await send('POST', `messages/${messageId}/process`);
-      startRefresh(() => router.refresh());
-    } catch (problem) {
-      setError(messageOf(problem));
-    }
-    setSending(false);
+    // One after the other: the messages are read in the order of the list.
+    for (const id of messageIds) await send('POST', `messages/${id}/process`);
   }
 
   return (
     <>
       <button
         type="button"
-        onClick={() => void start()}
-        disabled={sending || refreshing}
-        className="block-button block-button-primary"
+        onClick={() => void run(start, () => router.refresh())}
+        disabled={busy}
+        className={asLink ? 'text-link font-medium' : 'block-button block-button-primary'}
       >
-        {label}
+        {busy ? 'Starting' : label}
       </button>
-      {error !== null && (
-        <p role="alert" className="mt-4 font-medium text-alarm">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
     </>
   );
 }

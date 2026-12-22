@@ -10,8 +10,12 @@ import {
 import {
   canReview,
   DEPARTMENT_CODES,
+  departmentScope,
+  normalizePkPhone,
+  normalizePlotCode,
   RECORD_PAYLOAD_SCHEMAS,
   recordReference,
+  STAGES,
   UPLOAD_LIMITS,
   type CreateMessage,
   type InboxOverview,
@@ -19,16 +23,22 @@ import {
   type MessageDetail,
   type MessagePage,
   type MessageReceipt,
+  type OverviewQuery,
+  type Stage,
   type StaffView,
 } from '@one-inbox/shared';
 import { z } from 'zod';
+import { auditStaff } from '../audit/audit.js';
+import { isUniqueViolation } from '../database/errors.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { FileStorage } from '../files/file-storage.js';
 import { detectFileType, type FileType } from '../files/file-type.js';
-import { Prisma } from '../generated/prisma/client.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { JobWorker } from '../jobs/job-worker.service.js';
+import { countOpenJobs } from '../jobs/open-jobs.js';
+import { readHistory } from './history.js';
 import {
-  messagesWithStatus,
+  messagesInStage,
   requestedDepartment,
   statusFor,
   visibleDrafts,
@@ -96,16 +106,9 @@ export class InboxService {
           },
         });
         await enqueue(tx, row.id);
-        await tx.auditLog.create({
-          data: {
-            actorType: 'STAFF',
-            actorId: staff.id,
-            action: 'message.received',
-            entityType: 'message',
-            entityId: row.id,
-            data: { channel: row.channel, attachments: attachments.length },
-          },
-        });
+        const entity = { type: 'message', id: row.id } as const;
+        const data = { channel: row.channel, attachments: attachments.length };
+        await auditStaff(tx, staff, 'message.received', entity, data);
         return row;
       });
       this.worker.kick();
@@ -122,32 +125,46 @@ export class InboxService {
     }
   }
 
-  async overview(staff: StaffView): Promise<InboxOverview> {
-    const rows = await this.prisma.draft.groupBy({
-      by: ['department'],
-      where: { status: { in: ['PENDING_REVIEW', 'NEEDS_INFO'] }, ...visibleDrafts(staff) },
-      _count: true,
-    });
+  /** Counts for the inbox. A department narrows the steps, but not what waits elsewhere. */
+  async overview(
+    staff: StaffView,
+    { department: requested }: OverviewQuery,
+  ): Promise<InboxOverview> {
+    const department = requestedDepartment(staff, requested) ?? departmentScope(staff);
+    const [rows, ...counts] = await Promise.all([
+      this.prisma.draft.groupBy({
+        by: ['department'],
+        where: { status: { in: ['PENDING_REVIEW', 'NEEDS_INFO'] }, ...visibleDrafts(staff) },
+        _count: true,
+      }),
+      ...STAGES.map((stage) =>
+        this.prisma.message.count({ where: messagesInStage(department, stage) }),
+      ),
+    ]);
+    const stages = Object.fromEntries(
+      STAGES.map((stage, index) => [stage, counts[index] ?? 0]),
+    ) as Record<Stage, number>;
     const waiting = Object.fromEntries(
       DEPARTMENT_CODES.filter((code) => canReview(staff, code)).map((code) => [
         code,
         rows.find(({ department }) => department === code)?._count ?? 0,
       ]),
     ) as InboxOverview['waiting'];
-    return { waiting };
+    return { stages, waiting };
   }
 
   async list(
     staff: StaffView,
-    { status, department: requested, limit, cursor }: ListMessages,
+    { stage, department: requested, q, limit, cursor }: ListMessages,
   ): Promise<MessagePage> {
     const department = requestedDepartment(staff, requested);
     const rows = await this.prisma.message.findMany({
       where: {
         AND: [
           visibleMessages(staff),
-          status === undefined ? {} : messagesWithStatus(staff, status),
+          stage === undefined ? {} : messagesInStage(department ?? departmentScope(staff), stage),
           department === undefined ? {} : { drafts: { some: { department } } },
+          q === undefined ? {} : matching(staff, q),
         ],
       },
       orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
@@ -156,10 +173,15 @@ export class InboxService {
       ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
       include: {
         attachments: { select: { extractedText: true }, orderBy: { createdAt: 'asc' } },
-        drafts: { where: visibleDrafts(staff), select: { department: true, status: true } },
+        drafts: { where: visibleDrafts(staff), orderBy: { id: 'asc' } },
       },
     });
-    const items = rows.slice(0, limit).map((row) => ({
+    const shown = rows.slice(0, limit);
+    const queued = await findQueued(
+      this.prisma,
+      shown.map(({ id }) => id),
+    );
+    const items = shown.map((row) => ({
       id: row.id,
       channel: row.channel,
       senderName: row.senderName,
@@ -169,8 +191,16 @@ export class InboxService {
       ),
       receivedAt: row.receivedAt.toISOString(),
       status: statusFor(staff, row),
+      queued: queued.has(row.id),
       attachmentCount: row.attachments.length,
-      departments: [...new Set(row.drafts.map((draft) => draft.department))],
+      drafts: row.drafts.map(({ id, department, recordType, summary, payload, status }) => ({
+        id,
+        department,
+        recordType,
+        summary,
+        status,
+        plotCode: RECORD_PAYLOAD_SCHEMAS[recordType].parse(payload).plotCode,
+      })),
     }));
     return { items, nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null };
   }
@@ -186,6 +216,7 @@ export class InboxService {
           include: { reviewedBy: true, record: true },
         },
         agentRuns: { orderBy: { startedAt: 'desc' }, take: 1 },
+        replies: { orderBy: { createdAt: 'asc' }, include: { addedBy: true } },
       },
     });
     if (row === null) throw new NotFoundException('Message not found');
@@ -199,7 +230,6 @@ export class InboxService {
       body: row.body,
       receivedAt: row.receivedAt.toISOString(),
       status: statusFor(staff, row),
-      departments: [...new Set(row.drafts.map((draft) => draft.department))],
       attachments: row.attachments.map((item) => ({
         id: item.id,
         kind: item.kind,
@@ -220,11 +250,22 @@ export class InboxService {
         version: draft.version,
         reviewedBy: draft.reviewedBy?.fullName ?? null,
         reviewNote: draft.reviewNote,
-        recordReference:
+        record:
           draft.record === null
             ? null
-            : recordReference(draft.record.department, draft.record.serial),
+            : {
+                id: draft.record.id,
+                reference: recordReference(draft.record.department, draft.record.serial),
+                status: draft.record.status,
+              },
       })),
+      replies: row.replies.map(({ id: replyId, body, addedBy, createdAt }) => ({
+        id: replyId,
+        body,
+        addedBy: addedBy.fullName,
+        createdAt: createdAt.toISOString(),
+      })),
+      history: await readHistory(this.prisma, id, row.drafts),
       lookups: TraceSchema.parse(row.agentRuns[0]?.trace ?? []),
     };
   }
@@ -278,15 +319,6 @@ function shorten(text: string): string {
   return text.length <= PREVIEW_LENGTH ? text : `${text.slice(0, PREVIEW_LENGTH).trimEnd()}…`;
 }
 
-function countOpenJobs(db: Prisma.TransactionClient, messageId: string): Promise<number> {
-  return db.job.count({
-    where: {
-      status: { in: ['PENDING', 'RUNNING'] },
-      payload: { path: ['messageId'], equals: messageId },
-    },
-  });
-}
-
 async function enqueue(tx: Prisma.TransactionClient, messageId: string): Promise<void> {
   const earlier = await tx.job.count({
     where: { payload: { path: ['messageId'], equals: messageId } },
@@ -298,6 +330,34 @@ async function enqueue(tx: Prisma.TransactionClient, messageId: string): Promise
       dedupeKey: `PROCESS_MESSAGE:${messageId}:${String(earlier + 1)}`,
     },
   });
+}
+
+async function findQueued(
+  db: PrismaService,
+  messageIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT payload ->> 'messageId' AS id FROM jobs
+     WHERE status IN ('PENDING', 'RUNNING') AND payload ->> 'messageId' = ANY(${messageIds})`;
+  return new Set(rows.map(({ id }) => id));
+}
+
+/** Searches what staff can see: the message, its files, the sender, and their own drafts. */
+function matching(staff: StaffView, q: string): Prisma.MessageWhereInput {
+  const contains = { contains: q, mode: 'insensitive' } as const;
+  const plotCode = normalizePlotCode(q);
+  const draft: Prisma.DraftWhereInput[] = [{ summary: contains }];
+  if (plotCode !== null) draft.push({ payload: { path: ['plotCode'], equals: plotCode } });
+  return {
+    OR: [
+      { body: contains },
+      { senderName: contains },
+      { senderEmail: contains },
+      { senderPhone: { contains: normalizePkPhone(q) ?? q } },
+      { attachments: { some: { extractedText: contains } } },
+      { drafts: { some: { ...visibleDrafts(staff), OR: draft } } },
+    ],
+  };
 }
 
 function checkFiles(uploads: readonly Buffer[]): CheckedFile[] {
@@ -321,8 +381,4 @@ function checkFiles(uploads: readonly Buffer[]): CheckedFile[] {
     files.set(sha256, { data, type, sha256 });
   }
   return [...files.values()];
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }

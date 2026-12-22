@@ -3,117 +3,112 @@ import {
   departmentLabel,
   departmentScope,
   ListRecordsSchema,
-  RECORD_TYPE_LABELS,
-  type Department,
+  RECORD_STATUSES,
   type RecordPage,
 } from '@one-inbox/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { RecordTable } from '@/components/record-table';
+import { SearchForm } from '@/components/search-form';
 import { currentStaff, readApi } from '@/lib/api';
 import { SHORT_NAMES } from '@/lib/departments';
-import { formatTime } from '@/lib/format';
+import { RECORD_STATUS_LABELS } from '@/lib/format';
+import { queryOf } from '@/lib/query';
 
 export const metadata: Metadata = { title: 'Records' };
-
-function recordsLink(department?: Department, cursor?: string): string {
-  const query = new URLSearchParams();
-  if (department !== undefined) query.set('department', department);
-  if (cursor !== undefined) query.set('cursor', cursor);
-  return query.size === 0 ? '/records' : `/records?${query}`;
-}
 
 export default async function RecordsPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const parsed = ListRecordsSchema.safeParse(await searchParams);
+  const raw = await searchParams;
+  // "All departments" in the list below sends an empty value.
+  const parsed = ListRecordsSchema.safeParse({ ...raw, department: raw.department || undefined });
   if (!parsed.success) notFound();
-  const { department, cursor } = parsed.data;
-  const [staff, { items, nextCursor }] = await Promise.all([
+  const { department, status, q, cursor } = parsed.data;
+  const [staff, { counts, items, nextCursor }] = await Promise.all([
     currentStaff(),
-    readApi<RecordPage>(recordsLink(department, cursor).slice(1)),
+    readApi<RecordPage>(`records${queryOf({ department, status, q, cursor })}`),
   ]);
   const own = departmentScope(staff);
+  const filtered = q !== undefined || department !== undefined || status !== undefined;
 
   return (
     <>
-      <h1 className="pt-6 text-[clamp(2rem,4.6vw,3.6rem)] leading-none font-extrabold tracking-[-0.04em]">
+      <h1 className="pt-4 text-[2.1rem] leading-tight font-extrabold tracking-[-0.035em]">
         Records
       </h1>
-      <p className="mt-3 max-w-[62ch] text-lg">
+      <p className="text-pencil">
         {own === null
-          ? 'Everything staff approved.'
+          ? 'Everything your staff approved.'
           : `Everything approved for ${departmentLabel(own)}.`}{' '}
-        A record is only created when a person approves a draft.
+        Open a record to mark it as done or cancel it.
       </p>
-      {own === null ? (
-        <nav aria-label="Filter by department" className="mt-8 flex gap-1 overflow-x-auto">
-          {[undefined, ...DEPARTMENT_CODES].map((code) => (
+
+      <nav aria-label="Filter by status" className="mt-6 flex gap-1.5 overflow-x-auto">
+        {[undefined, ...RECORD_STATUSES].map((code) => {
+          const count =
+            code === undefined ? counts.OPEN + counts.DONE + counts.CANCELLED : counts[code];
+          return (
             <Link
               key={code ?? 'ALL'}
-              href={recordsLink(code)}
-              aria-current={code === department ? 'true' : undefined}
-              className={`flex min-h-11 flex-none items-center rounded-t-[3px] px-4 font-semibold ${code === department ? 'bg-card' : 'hover:bg-kerb'}`}
+              href={`/records${queryOf({ department, status: code, q })}`}
+              aria-current={code === status ? 'true' : undefined}
+              className={`flex min-h-12 flex-none items-center gap-1.5 rounded-t-[4px] px-2.5 font-bold max-sm:text-[15px] sm:px-6 ${code === status ? 'bg-card' : 'bg-[#cbcac2] hover:bg-[#e6e5df]'}`}
             >
-              {code === undefined ? 'All' : SHORT_NAMES[code]}
+              {code === undefined ? 'All' : RECORD_STATUS_LABELS[code]}
+              <span className="font-medium tabular-nums">({count})</span>
             </Link>
-          ))}
-        </nav>
-      ) : (
-        <div className="mt-8" />
-      )}
-      <div className="overflow-x-auto bg-card shadow-card">
+          );
+        })}
+      </nav>
+      <div className="bg-card shadow-card">
+        <div className="flex flex-wrap items-center gap-4 px-4 pt-5 pb-3">
+          <SearchForm
+            action="/records"
+            label="Search records"
+            placeholder="Number, plot, name or words"
+            q={q}
+          >
+            {status !== undefined && <input type="hidden" name="status" value={status} />}
+            {own === null && (
+              <select
+                name="department"
+                aria-label="Department"
+                defaultValue={department ?? ''}
+                key={department}
+                className="input w-auto"
+              >
+                <option value="">All departments</option>
+                {DEPARTMENT_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {SHORT_NAMES[code]}
+                  </option>
+                ))}
+              </select>
+            )}
+          </SearchForm>
+          {filtered && (
+            <Link href="/records" className="text-link">
+              Show all records
+            </Link>
+          )}
+        </div>
         {items.length === 0 ? (
-          <p className="px-5 py-14 text-lg">
-            Nothing has been approved here yet.{' '}
-            <Link href="/" className="text-link">
-              Go to the inbox
-            </Link>
+          <p className="border-t border-kerb px-5 py-14 text-lg">
+            {filtered
+              ? 'No record matches this.'
+              : 'Nothing has been approved yet. A record is created when a person approves a draft.'}
           </p>
         ) : (
-          <table className="w-full text-left">
-            <thead className="border-b-2 border-ink text-sm">
-              <tr>
-                <th className="px-5 py-3 font-semibold">Number</th>
-                <th className="px-3 py-3 font-semibold">Record</th>
-                <th className="px-3 py-3 font-semibold max-sm:hidden">Plot</th>
-                <th className="px-3 py-3 pr-5 font-semibold max-md:hidden">Approved by</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((record) => (
-                <tr key={record.id} className="border-b border-kerb align-top last:border-b-0">
-                  <td className="px-5 py-4 font-semibold whitespace-nowrap tabular-nums">
-                    <Link href={`/messages/${record.messageId}`} className="text-link">
-                      {record.reference}
-                    </Link>
-                  </td>
-                  <td className="px-3 py-4">
-                    <span className="block font-semibold">
-                      {RECORD_TYPE_LABELS[record.recordType]}
-                    </span>
-                    <span className="block max-w-[70ch]">{record.summary}</span>
-                  </td>
-                  <td className="px-3 py-4 whitespace-nowrap max-sm:hidden">
-                    {record.plotCode ?? ''}
-                  </td>
-                  <td className="px-3 py-4 pr-5 whitespace-nowrap max-md:hidden">
-                    <span className="block">{record.approvedBy}</span>
-                    <span className="block text-sm text-pencil">
-                      {formatTime(record.approvedAt)}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <RecordTable records={items} showDepartments={own === null} />
         )}
       </div>
       {nextCursor !== null && (
         <Link
-          href={recordsLink(department, nextCursor)}
+          href={`/records${queryOf({ department, status, q, cursor: nextCursor })}`}
           className="text-link mt-5 inline-block py-2 font-semibold"
         >
           Older records

@@ -30,6 +30,7 @@ Rules:
 - Use only facts stated in the message. If a field is not stated, use null. Never guess. Lookup results are for checking and for resolving who or which plot is meant; do not copy amounts or dates from them into a payload.
 - If a lead gives no other phone number, senderPhone is their phone.
 - If the sender corrects themselves ("nahi nahi, Block D"), use the final version.
+- If the message ends with a later answer from the sender, use it to fill the details we asked for. The rest of the message still counts.
 - Amounts are whole rupees: 1 lac or lakh = 100000, 1 crore = 10000000, "44 lac" = 4400000.
 - Dates are YYYY-MM-DD, worked out from the date the message was received. "1 hafte se" means since 7 days before it. A promise is always in the future: "January" in a message received in December means January of the next year.
 - Required fields by record type: ${JSON.stringify(REQUIRED_FIELDS)}

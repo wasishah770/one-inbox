@@ -1,9 +1,11 @@
 import { ForbiddenException } from '@nestjs/common';
 import {
   departmentScope,
+  STAGE_STATUSES,
   type Department,
   type DraftView,
   type MessageStatus,
+  type Stage,
   type StaffView,
 } from '@one-inbox/shared';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -60,12 +62,19 @@ export function statusFor(
     : statusOfDrafts(message.drafts);
 }
 
+/** Finds the messages in a step, judged by one department's drafts, or by all when it is null. */
+export function messagesInStage(
+  department: Department | null,
+  stage: Stage,
+): Prisma.MessageWhereInput {
+  return { OR: STAGE_STATUSES[stage].map((status) => messagesWithStatus(department, status)) };
+}
+
 /** Finds the messages for which statusFor gives this status. */
-export function messagesWithStatus(
-  staff: StaffView,
+function messagesWithStatus(
+  department: Department | null,
   status: MessageStatus,
 ): Prisma.MessageWhereInput {
-  const department = departmentScope(staff);
   if (department === null) return { status };
   const own = (...statuses: DraftView['status'][]) => ({ department, status: { in: statuses } });
   switch (status) {
@@ -74,7 +83,13 @@ export function messagesWithStatus(
     case 'AWAITING_REVIEW':
       return { drafts: { some: own('PENDING_REVIEW'), none: own('NEEDS_INFO') } };
     case 'COMPLETED':
-      return { drafts: { some: { department }, none: own('NEEDS_INFO', 'PENDING_REVIEW') } };
+      return {
+        OR: [
+          { drafts: { some: { department }, none: own('NEEDS_INFO', 'PENDING_REVIEW') } },
+          // Closed without a record.
+          { status, drafts: { none: {} } },
+        ],
+      };
     default:
       return { status, drafts: { none: {} } };
   }

@@ -417,6 +417,7 @@ Everything else in the stack is open-source software with no service fees: Node.
 12. **Region:** Singapore (`sin1` / `aws-ap-southeast-1`) for functions, database and Blob. Users are in Pakistan (§5.7).
 13. **Realtime:** a page that waits for the agent refetches every 2.5 seconds. Changed from SSE in phase 5: an agent run takes seconds, and an open connection per page would use up function time on Vercel.
     Staff login uses sessions in the database: a random token in an HttpOnly, SameSite=Lax cookie, stored only as a SHA-256 hash, valid for 12 hours. Passwords are hashed with scrypt from Node's own crypto module, so no login library or service is needed.
+    Accounts are created by admins, not by sign-up, because the inbox holds residents' data. The admin passes on a password link that works once and for three days; only its hash is stored, and the secret stands after the `#` in the address, so it does not reach server logs. Sending the link by email would need a mail service, which this demo does without.
 14. ~~Claude API account~~: **not needed.** The owner chose the Groq free tier for the agent, vision and speech-to-text (§2 "Groq").
 15. ~~Speech-to-text~~: **approved.** Groq Whisper large-v3. `GROQ_API_KEY` goes only in a git-ignored `.env` and in Vercel environment variables.
 16. **Docker Compose** for local runs (required by the brief). Production stays on Vercel.

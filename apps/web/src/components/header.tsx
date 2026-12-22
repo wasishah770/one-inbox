@@ -9,8 +9,9 @@ const PAGES = [
   { href: '/', label: 'Inbox' },
   { href: '/records', label: 'Records' },
 ] as const;
+const TEAM = { href: '/team', label: 'Team' } as const;
 
-export function Header({ name, role }: { name: string; role: string }) {
+export function Header({ name, role, admin }: { name: string; role: string; admin: boolean }) {
   const path = usePathname();
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
@@ -32,8 +33,9 @@ export function Header({ name, role }: { name: string; role: string }) {
         One Inbox
       </Link>
       <nav aria-label="Pages" className="flex gap-1">
-        {PAGES.map(({ href, label }) => {
-          const current = href === '/' ? !path.startsWith('/records') : path.startsWith(href);
+        {(admin ? [...PAGES, TEAM] : PAGES).map(({ href, label }) => {
+          const current =
+            href === '/' ? path === '/' || path.startsWith('/messages') : path.startsWith(href);
           return (
             <Link
               key={href}
@@ -47,10 +49,15 @@ export function Header({ name, role }: { name: string; role: string }) {
         })}
       </nav>
       <div className="ml-auto flex items-center gap-4 text-sm">
-        <span className="text-right leading-tight max-sm:hidden">
-          <span className="block font-semibold">{name}</span>
-          <span className="block text-pencil">{role}</span>
-        </span>
+        <Link
+          href="/account"
+          aria-label={`Your account, ${name}`}
+          className="flex min-h-11 flex-col justify-center text-right leading-tight"
+        >
+          <span className="text-link font-semibold max-sm:hidden">{name}</span>
+          <span className="text-pencil max-sm:hidden">{role}</span>
+          <span className="text-link font-medium sm:hidden">Account</span>
+        </Link>
         <button
           type="button"
           onClick={() => void logOut()}

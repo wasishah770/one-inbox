@@ -7,23 +7,25 @@ import {
 } from '@nestjs/common';
 import {
   canReview,
-  departmentScope,
   missingFields,
   RECORD_DEPARTMENT,
   RECORD_PAYLOAD_SCHEMAS,
   recordReference,
+  type CreateDraft,
   type EditDraft,
-  type ListRecords,
   type Proposal,
-  type RecordPage,
   type RejectDraft,
+  type Reply,
+  type ReplyResult,
   type StaffView,
 } from '@one-inbox/shared';
 import { MESSAGE_WARNINGS, recheckDraft } from '../agent/draft-checks.js';
-import { pakistanDate } from '../agent/message-processor.service.js';
+import { MessageProcessor, pakistanDate } from '../agent/message-processor.service.js';
+import { auditStaff } from '../audit/audit.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Draft, Prisma } from '../generated/prisma/client.js';
-import { requestedDepartment, statusOfDrafts } from '../inbox/visibility.js';
+import { countOpenJobs } from '../jobs/open-jobs.js';
+import { statusOfDrafts, visibleMessages } from '../inbox/visibility.js';
 import { LookupService } from '../lookup/lookup.service.js';
 
 type Transaction = Prisma.TransactionClient;
@@ -34,6 +36,7 @@ export class ReviewService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly lookup: LookupService,
+    private readonly processor: MessageProcessor,
   ) {}
 
   async edit(staff: StaffView, draftId: string, edit: EditDraft): Promise<void> {
@@ -66,7 +69,7 @@ export class ReviewService {
           version: { increment: 1 },
         },
       });
-      await audit(tx, staff, 'draft.edited', draft, {
+      await auditDraft(tx, staff, 'draft.edited', draft, {
         before: { recordType: draft.recordType, summary: draft.summary, payload: draft.payload },
         after: { recordType: edit.recordType, summary: edit.summary, payload: checked.payload },
       });
@@ -109,7 +112,7 @@ export class ReviewService {
         },
       });
       const reference = recordReference(record.department, record.serial);
-      await audit(tx, staff, 'draft.approved', draft, { reference, recordId: record.id });
+      await auditDraft(tx, staff, 'draft.approved', draft, { reference, recordId: record.id });
       await updateMessageStatus(tx, draft.messageId);
       return reference;
     });
@@ -128,40 +131,150 @@ export class ReviewService {
           version: { increment: 1 },
         },
       });
-      await audit(tx, staff, 'draft.rejected', draft, { reason });
+      await auditDraft(tx, staff, 'draft.rejected', draft, { reason });
       await updateMessageStatus(tx, draft.messageId);
     });
   }
 
-  async listRecords(
-    staff: StaffView,
-    { department: requested, limit, cursor }: ListRecords,
-  ): Promise<RecordPage> {
-    const department = requestedDepartment(staff, requested) ?? departmentScope(staff);
-    const rows = await this.prisma.departmentRecord.findMany({
-      where: department === null ? {} : { department },
-      orderBy: { serial: 'desc' },
-      take: limit + 1,
-      ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
-      include: { approvedBy: true, plot: true },
+  /** Takes back a rejection, so that the draft waits for a decision again. */
+  async reopen(staff: StaffView, draftId: string, version: number): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const draft = await lockDraft(tx, staff, draftId, version);
+      if (draft.status !== 'REJECTED') {
+        throw new ConflictException('Only a rejected draft can be opened again');
+      }
+      const missing = missingFields(draft.recordType, readPayload(draft));
+      await tx.draft.update({
+        where: { id: draft.id },
+        data: {
+          status: missing.length > 0 ? 'NEEDS_INFO' : 'PENDING_REVIEW',
+          reviewedById: null,
+          reviewedAt: null,
+          reviewNote: null,
+          version: { increment: 1 },
+        },
+      });
+      await auditDraft(tx, staff, 'draft.reopened', draft);
+      await updateMessageStatus(tx, draft.messageId);
     });
-    const items = rows.slice(0, limit).map((row) => ({
-      id: row.id,
-      reference: recordReference(row.department, row.serial),
-      department: row.department,
-      recordType: row.recordType,
-      summary: row.summary,
-      plotCode: row.plot?.code ?? null,
-      approvedBy: row.approvedBy.fullName,
-      approvedAt: row.approvedAt.toISOString(),
-      messageId: row.messageId,
-    }));
-    return { items, nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null };
+  }
+
+  /** Adds a draft that staff wrote, for a message the AI could not read or read incompletely. */
+  async create(staff: StaffView, messageId: string, draft: CreateDraft): Promise<void> {
+    const message = await this.prisma.message.findFirst({
+      where: { id: messageId, ...visibleMessages(staff) },
+      select: { receivedAt: true },
+    });
+    if (message === null) throw new NotFoundException('Message not found');
+    const checked = await recheckDraft(draft, pakistanDate(message.receivedAt), this.lookup);
+
+    await this.prisma.$transaction(async (tx) => {
+      await lockIdleMessage(tx, messageId);
+      const created = await tx.draft.create({
+        data: {
+          messageId,
+          recordType: draft.recordType,
+          department: RECORD_DEPARTMENT[draft.recordType],
+          summary: draft.summary,
+          payload: checked.payload,
+          openQuestions: checked.openQuestions,
+          warnings: checked.warnings,
+          status: checked.missing.length > 0 ? 'NEEDS_INFO' : 'PENDING_REVIEW',
+        },
+      });
+      await auditDraft(tx, staff, 'draft.created', created);
+      await updateMessageStatus(tx, messageId);
+    });
+  }
+
+  /**
+   * Stores the sender's answer and lets the agent fill the details that are still empty. What is
+   * already in the draft is never changed. The answer is kept even when the agent fails, and then
+   * staff fill in the details themselves.
+   */
+  async reply(staff: StaffView, draftId: string, { version, text }: Reply): Promise<ReplyResult> {
+    const draft = await this.prisma.$transaction(async (tx) => {
+      const open = await openDraft(tx, staff, draftId, version);
+      await tx.messageReply.create({
+        data: { messageId: open.messageId, body: text, addedById: staff.id },
+      });
+      const message = { type: 'message', id: open.messageId } as const;
+      await auditStaff(tx, staff, 'message.reply_added', message);
+      return open;
+    });
+
+    const answer = await this.processor.readReply(draft, text);
+    if (answer === null) return { read: false, stillMissing: draft.openQuestions.length };
+
+    await this.prisma.$transaction(async (tx) => {
+      await openDraft(tx, staff, draftId, version);
+      await tx.draft.update({
+        where: { id: draftId },
+        data: {
+          payload: answer.payload,
+          summary: answer.summary,
+          openQuestions: answer.openQuestions,
+          warnings: answer.warnings,
+          status: answer.openQuestions.length > 0 ? 'NEEDS_INFO' : 'PENDING_REVIEW',
+          version: { increment: 1 },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorType: 'AGENT',
+          action: 'draft.answer_filled',
+          entityType: 'draft',
+          entityId: draftId,
+          data: { before: draft.payload ?? {}, after: answer.payload },
+        },
+      });
+      await updateMessageStatus(tx, draft.messageId);
+    });
+    return { read: true, stillMissing: answer.openQuestions.length };
+  }
+
+  /** Closes a message that needs no record, such as spam or a photo nobody can read. */
+  async dismiss(staff: StaffView, messageId: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const where = { id: messageId, ...visibleMessages(staff) };
+      if ((await tx.message.count({ where })) === 0) {
+        throw new NotFoundException('Message not found');
+      }
+      await lockIdleMessage(tx, messageId);
+      if ((await tx.draft.count({ where: { messageId } })) > 0) {
+        throw new ConflictException('This message has drafts. Approve or reject them instead.');
+      }
+      await tx.message.update({ where: { id: messageId }, data: { status: 'COMPLETED' } });
+      await auditStaff(tx, staff, 'message.dismissed', { type: 'message', id: messageId });
+    });
   }
 }
 
-/** Loads a draft for a decision, holding its message so that decisions happen one at a time. */
+/** Waits for its turn on a message, and refuses if the AI is reading it or is about to. */
+async function lockIdleMessage(tx: Transaction, id: string): Promise<void> {
+  const [message] = await tx.$queryRaw<{ status: string }[]>`
+    SELECT status::text AS status FROM messages WHERE id = ${id}::uuid FOR UPDATE`;
+  if (message?.status === 'PROCESSING' || (await countOpenJobs(tx, id)) > 0) {
+    throw new ConflictException('The AI is reading this message. Please wait a moment.');
+  }
+}
+
+/** Loads an undecided draft for a change. */
 async function openDraft(
+  tx: Transaction,
+  staff: StaffView,
+  draftId: string,
+  version: number,
+): Promise<Draft> {
+  const draft = await lockDraft(tx, staff, draftId, version);
+  if (draft.status === 'APPROVED' || draft.status === 'REJECTED') {
+    throw new ConflictException('This draft was already decided');
+  }
+  return draft;
+}
+
+/** Loads a draft, holding its message so that decisions happen one at a time. */
+async function lockDraft(
   tx: Transaction,
   staff: StaffView,
   draftId: string,
@@ -174,9 +287,6 @@ async function openDraft(
   if (draft === null) throw new NotFoundException('Draft not found');
   if (!canReview(staff, draft.department)) {
     throw new ForbiddenException('This draft belongs to another department');
-  }
-  if (draft.status === 'APPROVED' || draft.status === 'REJECTED') {
-    throw new ConflictException('This draft was already decided');
   }
   if (draft.version !== version) {
     throw new ConflictException('Someone changed this draft. Reload the page to see it.');
@@ -232,21 +342,12 @@ async function updateMessageStatus(tx: Transaction, messageId: string): Promise<
   });
 }
 
-async function audit(
+function auditDraft(
   tx: Transaction,
   staff: StaffView,
   action: string,
   draft: Draft,
-  data: Prisma.InputJsonObject,
+  data?: Prisma.InputJsonObject,
 ): Promise<void> {
-  await tx.auditLog.create({
-    data: {
-      actorType: 'STAFF',
-      actorId: staff.id,
-      action,
-      entityType: 'draft',
-      entityId: draft.id,
-      data,
-    },
-  });
+  return auditStaff(tx, staff, action, { type: 'draft', id: draft.id }, data);
 }

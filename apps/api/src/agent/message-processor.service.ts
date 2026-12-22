@@ -1,12 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { RECORD_PAYLOAD_SCHEMAS, type Proposal } from '@one-inbox/shared';
 import { PrismaService } from '../database/prisma.service.js';
-import type { Attachment, Message, Prisma } from '../generated/prisma/client.js';
+import type { Attachment, Draft, Message, Prisma } from '../generated/prisma/client.js';
 import { LookupService } from '../lookup/lookup.service.js';
 import { AttachmentReader } from './attachment-reader.service.js';
 import { AgentService, RunLog, type AgentInput } from './agent.service.js';
 import {
   checkProposal,
   INSTRUCTIONS_WARNING,
+  MESSAGE_WARNINGS,
   TOO_LONG_WARNING,
   UNREADABLE_WARNING,
   type CheckedDraft,
@@ -95,6 +97,61 @@ export class MessageProcessor {
     }
   }
 
+  /**
+   * Reads the sender's answer together with the original message, and returns the draft with its
+   * empty details filled in. Returns null when the AI is unavailable or finds nothing that fits.
+   */
+  async readReply(draft: Draft, answer: string): Promise<CheckedDraft | null> {
+    const { messageId, recordType } = draft;
+    const log = new RunLog();
+    const run = await this.prisma.agentRun.create({ data: { messageId, model: '' } });
+    try {
+      const message = await this.prisma.message.findUniqueOrThrow({
+        where: { id: messageId },
+        include: { attachments: { orderBy: { createdAt: 'asc' } } },
+      });
+      // The answer comes last and is never cut off, however long the message is.
+      const later = `\n\n[We asked]\n${draft.openQuestions.join('\n')}\n\n[Sender's later answer]\n${answer}`;
+      const original = describeContent(message).slice(0, MAX_TEXT_LENGTH - later.length);
+      const input = toAgentInput(message, original + later);
+      const output = await this.agent.run(input, log);
+
+      const current = RECORD_PAYLOAD_SCHEMAS[recordType].parse(draft.payload);
+      const proposal = closestProposal(output.records, recordType, current);
+      const filled =
+        proposal === null
+          ? null
+          : await checkProposal(
+              {
+                ...proposal,
+                payload: fillEmpty(current, proposal.payload),
+                // Staff may have reworded the summary of a draft they changed.
+                summary: draft.version === 1 ? proposal.summary : draft.summary,
+              } as Proposal,
+              input,
+              this.lookup,
+            );
+      await this.prisma.agentRun.update({
+        where: { id: run.id },
+        data: { ...runDetails(log), status: 'SUCCEEDED' },
+      });
+      if (filled === null) return null;
+      const about = draft.warnings.filter((warning) => MESSAGE_WARNINGS.has(warning));
+      if (output.containsInstructionsToSystem) about.unshift(INSTRUCTIONS_WARNING);
+      return { ...filled, warnings: [...new Set([...about, ...filled.warnings])] };
+    } catch (error) {
+      this.logger.error(
+        `Reading an answer to message ${messageId} failed`,
+        error instanceof Error ? error.stack : undefined,
+      );
+      await this.prisma.agentRun.update({
+        where: { id: run.id },
+        data: { ...runDetails(log), status: 'FAILED', error: describeError(error) },
+      });
+      return null;
+    }
+  }
+
   private async saveDrafts(
     messageId: string,
     runId: string,
@@ -138,11 +195,10 @@ export class MessageProcessor {
     error: unknown,
     log: RunLog,
   ): Promise<void> {
-    const reason = error instanceof Error ? error.message : 'Unknown error';
     await this.prisma.$transaction([
       this.prisma.agentRun.update({
         where: { id: runId },
-        data: { ...runDetails(log), status: 'FAILED', error: reason.slice(0, 2_000) },
+        data: { ...runDetails(log), status: 'FAILED', error: describeError(error) },
       }),
       this.prisma.message.update({ where: { id: messageId }, data: { status: 'FAILED' } }),
       this.prisma.auditLog.create({
@@ -156,6 +212,43 @@ export class MessageProcessor {
       }),
     ]);
   }
+}
+
+function describeError(error: unknown): string {
+  return (error instanceof Error ? error.message : 'Unknown error').slice(0, 2_000);
+}
+
+/** The proposal of the same type that agrees most with the draft; a message can hold several. */
+function closestProposal(
+  proposals: readonly Proposal[],
+  recordType: Proposal['recordType'],
+  current: Proposal['payload'],
+): Proposal | null {
+  const known = Object.entries(current).filter(([, value]) => !isEmpty(value));
+  const agreement = ({ payload }: Proposal) => {
+    const values = payload as Readonly<Record<string, unknown>>;
+    return known.filter(([field, value]) => JSON.stringify(values[field]) === JSON.stringify(value))
+      .length;
+  };
+  return (
+    proposals
+      .filter((proposal) => proposal.recordType === recordType)
+      .sort((a, b) => agreement(b) - agreement(a))[0] ?? null
+  );
+}
+
+function fillEmpty(current: Proposal['payload'], found: Proposal['payload']): Proposal['payload'] {
+  const values = found as Readonly<Record<string, unknown>>;
+  return Object.fromEntries(
+    Object.entries(current).map(([field, value]) => [
+      field,
+      isEmpty(value) ? (values[field] ?? value) : (value as unknown),
+    ]),
+  ) as Proposal['payload'];
+}
+
+function isEmpty(value: unknown): boolean {
+  return value === null || (Array.isArray(value) && value.length === 0);
 }
 
 /** The text plus everything read from the attachments, labelled by where it came from. */

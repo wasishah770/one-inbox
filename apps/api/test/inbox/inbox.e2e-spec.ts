@@ -128,8 +128,15 @@ describe('POST /v1/messages', () => {
     expect(await detail(receipt.id)).toMatchObject({
       status: 'AWAITING_REVIEW',
       senderPhone: '+923129988776',
-      departments: ['MARKETING_LEADS'],
-      drafts: [{ recordType: 'LEAD', status: 'PENDING_REVIEW', version: 1, warnings: [] }],
+      drafts: [
+        {
+          department: 'MARKETING_LEADS',
+          recordType: 'LEAD',
+          status: 'PENDING_REVIEW',
+          version: 1,
+          warnings: [],
+        },
+      ],
     });
   });
 
@@ -284,7 +291,7 @@ describe('GET /v1/messages', () => {
       const { id } = await prisma.message.create({
         data: {
           channel: 'WEB',
-          body: `message ${String(minute)}`,
+          body: `paged ${String(minute)}`,
           receivedAt: new Date(`2030-01-01T00:0${String(minute)}:00Z`),
           status: 'FAILED',
         },
@@ -294,15 +301,39 @@ describe('GET /v1/messages', () => {
     const page = async (query: string) =>
       (await http().get(`/v1/messages?${query}`).expect(200)).body as MessagePage;
 
-    const first = await page('status=FAILED&limit=2');
+    const first = await page('stage=TO_READ&q=paged&limit=2');
     expect(first.items.map(({ id }) => id)).toEqual(ids.slice(0, 2));
-    const second = await page(`status=FAILED&limit=2&cursor=${first.nextCursor ?? ''}`);
+    const second = await page(`stage=TO_READ&q=paged&limit=2&cursor=${first.nextCursor ?? ''}`);
     expect(second).toMatchObject({ items: [{ id: ids[2] }], nextCursor: null });
-    expect((await page('status=FAILED&department=SALES')).items).toEqual([]);
+    expect((await page('stage=TO_READ&department=SALES')).items).toEqual([]);
+  });
+
+  it('searches the text, the files, the sender and the drafts', async () => {
+    model.drafts = [lead];
+    reader.answers = ['Bijli ka masla'];
+    const { id } = receiptOf(
+      await http()
+        .post('/v1/messages')
+        .field('channel', 'WHATSAPP')
+        .field('body', 'Salam bhai')
+        .field('senderName', 'Kashif Raza')
+        .field('senderPhone', '0300-7654321')
+        .attach('files', OGG, 'note.ogg')
+        .expect(201),
+    );
+    await worker.whenIdle();
+    const found = async (q: string) =>
+      (
+        (await http().get('/v1/messages').query({ q, limit: 100 }).expect(200)).body as MessagePage
+      ).items.some((item) => item.id === id);
+    for (const q of ['salam', 'BIJLI', 'kashif', '0300 7654321', '5 marla']) {
+      expect(await found(q), q).toBe(true);
+    }
+    expect(await found('something else')).toBe(false);
   });
 
   it('answers clearly for bad filters and unknown or malformed IDs', async () => {
-    await http().get('/v1/messages?status=NOPE').expect(400);
+    await http().get('/v1/messages?stage=NOPE').expect(400);
     await http().get('/v1/messages/not-an-id').expect(400);
     const unknown = '00000000-0000-7000-8000-000000000000';
     await http().get(`/v1/messages/${unknown}`).expect(404);

@@ -34,7 +34,7 @@ export function DepartmentRow({
           waiting={waiting}
           selected={selected}
           hovered={hovered}
-          className="h-[clamp(170px,21vw,270px)] lg:-mx-6"
+          className="h-[150px] lg:-mx-6"
         />
         <ul className="grid grid-cols-6">
           {DEPARTMENT_CODES.map((department) => {

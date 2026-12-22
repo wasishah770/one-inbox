@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   canReview,
+  CloseRecordSchema,
+  CreateDraftSchema,
   departmentScope,
   EditDraftSchema,
   LoginSchema,
   missingFields,
+  parseRecordReference,
   recordReference,
 } from './review.js';
 
@@ -57,4 +60,33 @@ it('departmentScope limits reviewers to their department and admins to nothing',
 
 it('recordReference is readable', () => {
   expect(recordReference('SALES', 42)).toBe('SAL-000042');
+});
+
+describe('CreateDraftSchema', () => {
+  it('needs a summary and a payload of the chosen type', () => {
+    const { recordType, summary, payload } = edit;
+    expect(CreateDraftSchema.safeParse({ recordType, summary, payload }).success).toBe(true);
+    expect(CreateDraftSchema.safeParse({ recordType, summary: ' ', payload }).success).toBe(false);
+    expect(CreateDraftSchema.safeParse({ recordType: 'LEAD', summary, payload }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('CloseRecordSchema', () => {
+  it('asks for a reason only when a record is cancelled', () => {
+    expect(CloseRecordSchema.safeParse({ outcome: 'DONE' }).success).toBe(true);
+    expect(CloseRecordSchema.safeParse({ outcome: 'CANCELLED', note: ' ' }).success).toBe(false);
+  });
+});
+
+describe('parseRecordReference', () => {
+  it('reads a record number the way people type it', () => {
+    const sales = { department: 'SALES', serial: 42 };
+    expect(parseRecordReference('SAL-000042')).toEqual(sales);
+    expect(parseRecordReference(' sal 42 ')).toEqual(sales);
+    expect(parseRecordReference('cs-7')).toEqual({ department: 'CUSTOMER_SERVICE', serial: 7 });
+    expect(parseRecordReference('A-118')).toBeNull();
+    expect(parseRecordReference('XX-42')).toBeNull();
+  });
 });

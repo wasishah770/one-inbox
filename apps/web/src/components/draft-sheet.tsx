@@ -9,38 +9,35 @@ import {
   type DraftView,
   type StaffView,
 } from '@one-inbox/shared';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { fieldLabel } from '@/lib/fields';
-import { messageOf, send } from '@/lib/send';
-import { CopyButton } from './copy-button';
-import { DraftFacts, DraftForm, type DraftChanges } from './draft-fields';
+import { send } from '@/lib/send';
+import { AskSender } from './ask-sender';
+import { DraftForm, Facts, type DraftChanges } from './draft-fields';
+import { PlotPlate } from './plot-plate';
+import { Problem } from './problem';
+import { useAction } from './use-action';
 
 /** One drafted record on its sheet of paper, with the decision staff can take about it. */
 export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffView }) {
   const router = useRouter();
   const [mode, setMode] = useState<'view' | 'edit' | 'reject'>('view');
-  const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  const [refreshing, startRefresh] = useTransition();
+  // Kept from the moment editing began, so that a change someone else makes meanwhile is noticed
+  // instead of overwritten.
+  const [version, setVersion] = useState(draft.version);
   const [stamped, setStamped] = useState(false);
-  const busy = sending || refreshing;
+  const { run, busy, error, setError } = useAction();
 
   const decided = draft.status === 'APPROVED' || draft.status === 'REJECTED';
   const missing = missingFields(draft.recordType, draft.payload);
+  const plotCode = draft.payload.plotCode;
 
-  async function act(action: () => Promise<unknown>, afterwards: () => void) {
-    setSending(true);
+  function show(next: typeof mode) {
+    setMode(next);
+    setVersion(draft.version);
     setError(null);
-    try {
-      await action();
-      startRefresh(() => {
-        afterwards();
-      });
-    } catch (problem) {
-      setError(messageOf(problem));
-    }
-    setSending(false);
   }
 
   function showDecision() {
@@ -50,12 +47,12 @@ export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffVie
   }
 
   function save(changes: DraftChanges) {
-    void act(
-      () => send('PATCH', `drafts/${draft.id}`, changes),
+    void run(
+      () => send('PATCH', `drafts/${draft.id}`, { version, ...changes }),
       () => {
         // A draft handed to another department is no longer visible here.
         if (!canReview(staff, RECORD_DEPARTMENT[changes.recordType])) return router.push('/');
-        setMode('view');
+        show('view');
         router.refresh();
       },
     );
@@ -65,7 +62,7 @@ export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffVie
     event.preventDefault();
     const reason = String(new FormData(event.currentTarget).get('reason')).trim();
     if (reason.length < 3) return setError('Please write why, so that others understand it later.');
-    void act(
+    void run(
       () => send('POST', `drafts/${draft.id}/reject`, { version: draft.version, reason }),
       showDecision,
     );
@@ -74,11 +71,16 @@ export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffVie
   return (
     <article className="relative rounded-[2px] bg-card p-5 shadow-high sm:p-8">
       <header className={decided ? 'pr-0 sm:pr-56' : ''}>
-        <p className="font-semibold text-pencil">{departmentLabel(draft.department)}</p>
-        <h2 className="mt-0.5 text-[clamp(1.7rem,3vw,2.4rem)] leading-tight font-extrabold tracking-[-0.03em]">
-          {RECORD_TYPE_LABELS[draft.recordType]}
-        </h2>
-        {mode !== 'edit' && <p className="mt-2 max-w-[60ch] text-lg">{draft.summary}</p>}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <PlotPlate code={plotCode} large />
+          <div>
+            <h2 className="text-[1.9rem] leading-tight font-extrabold tracking-[-0.03em]">
+              {RECORD_TYPE_LABELS[draft.recordType]}
+            </h2>
+            <p className="text-pencil">for {departmentLabel(draft.department)}</p>
+          </div>
+        </div>
+        {mode !== 'edit' && <p className="mt-4 max-w-[60ch] text-lg">{draft.summary}</p>}
       </header>
 
       {decided && (
@@ -88,8 +90,8 @@ export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffVie
           <span className="block text-2xl font-extrabold">
             {draft.status === 'APPROVED' ? 'Approved' : 'Rejected'}
           </span>
-          {draft.recordReference !== null && (
-            <span className="block font-bold tabular-nums">{draft.recordReference}</span>
+          {draft.record !== null && (
+            <span className="block font-bold tabular-nums">{draft.record.reference}</span>
           )}
           <span className="block text-sm font-semibold">{draft.reviewedBy}</span>
         </p>
@@ -111,33 +113,21 @@ export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffVie
         </div>
       )}
 
-      {!decided && draft.openQuestions.length > 0 && mode !== 'edit' && (
-        <div className="mt-6 bg-marker px-4 py-3">
-          <h3 className="font-bold">Ask the sender</h3>
-          <ul className="mt-1 list-disc pl-5">
-            {draft.openQuestions.map((question) => (
-              <li key={question}>{question}</li>
-            ))}
-          </ul>
-          <CopyButton text={draft.openQuestions.join('\n')} label="Copy to send as a reply" />
-        </div>
-      )}
+      {!decided && draft.openQuestions.length > 0 && mode === 'view' && <AskSender draft={draft} />}
 
       <div className="mt-6">
         {mode === 'edit' ? (
           <DraftForm
-            draft={draft}
+            start={draft}
             busy={busy}
             error={error}
+            saveLabel="Save changes"
             onSave={save}
             staff={staff}
-            onCancel={() => {
-              setMode('view');
-              setError(null);
-            }}
+            onCancel={() => show('view')}
           />
         ) : (
-          <DraftFacts draft={draft} />
+          <Facts recordType={draft.recordType} payload={draft.payload} />
         )}
       </div>
 
@@ -154,11 +144,7 @@ export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffVie
             className="input mt-1.5"
             autoFocus
           />
-          {error !== null && (
-            <p role="alert" className="mt-3 font-medium text-alarm">
-              {error}
-            </p>
-          )}
+          <Problem text={error} />
           <div className="mt-5 flex flex-wrap items-center gap-5 pb-1">
             <button type="submit" disabled={busy} className="block-button">
               {busy ? 'Saving' : 'Reject the draft'}
@@ -167,10 +153,7 @@ export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffVie
               type="button"
               disabled={busy}
               className="text-link min-h-11 font-medium"
-              onClick={() => {
-                setMode('view');
-                setError(null);
-              }}
+              onClick={() => show('view')}
             >
               Cancel
             </button>
@@ -186,11 +169,6 @@ export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffVie
               <strong>{missing.map(fieldLabel).join(', ')}</strong>
             </p>
           )}
-          {error !== null && (
-            <p role="alert" className="mb-4 font-medium text-alarm">
-              {error}
-            </p>
-          )}
           <div className="flex flex-wrap items-center gap-4 pb-1">
             {missing.length === 0 && (
               <button
@@ -198,7 +176,7 @@ export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffVie
                 disabled={busy}
                 className="block-button block-button-primary min-w-36"
                 onClick={() =>
-                  void act(
+                  void run(
                     () => send('POST', `drafts/${draft.id}/approve`, { version: draft.version }),
                     showDecision,
                   )
@@ -211,25 +189,53 @@ export function DraftSheet({ draft, staff }: { draft: DraftView; staff: StaffVie
               type="button"
               disabled={busy}
               className={`block-button ${missing.length > 0 ? 'block-button-primary' : ''}`}
-              onClick={() => {
-                setMode('edit');
-                setError(null);
-              }}
+              onClick={() => show('edit')}
             >
-              {missing.length > 0 ? 'Fill in the details' : 'Edit'}
+              {missing.length > 0 ? 'Fill in by hand' : 'Edit'}
             </button>
             <button
               type="button"
               disabled={busy}
               className="text-link min-h-11 px-2 font-medium"
-              onClick={() => {
-                setMode('reject');
-                setError(null);
-              }}
+              onClick={() => show('reject')}
             >
               Reject
             </button>
           </div>
+          <Problem text={error} />
+        </div>
+      )}
+
+      {draft.record !== null && (
+        <p className="mt-6 border-t-2 border-ink pt-4">
+          <Link href={`/records/${draft.record.id}`} className="text-link font-semibold">
+            Open record {draft.record.reference}
+          </Link>
+          {draft.record.status === 'OPEN' && ' to mark it as done or cancel it.'}
+          {draft.record.status === 'DONE' && ', which is done.'}
+          {draft.record.status === 'CANCELLED' && ', which was cancelled.'}
+        </p>
+      )}
+      {draft.status === 'REJECTED' && (
+        <div className="mt-6 flex flex-wrap items-center gap-4 border-t-2 border-ink pt-5 pb-1">
+          <button
+            type="button"
+            disabled={busy}
+            className="block-button"
+            onClick={() =>
+              void run(
+                () => send('POST', `drafts/${draft.id}/reopen`, { version: draft.version }),
+                () => {
+                  setStamped(false);
+                  router.refresh();
+                },
+              )
+            }
+          >
+            Open this draft again
+          </button>
+          <span className="text-pencil">Rejected by mistake? Nothing was deleted.</span>
+          <Problem text={error} />
         </div>
       )}
     </article>

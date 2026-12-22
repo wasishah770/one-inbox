@@ -101,6 +101,18 @@ describe('sessions', () => {
     ['post', '/v1/drafts/00000000-0000-7000-8000-000000000000/approve'],
     ['post', '/v1/drafts/00000000-0000-7000-8000-000000000000/reject'],
     ['get', '/v1/records'],
+    ['get', '/v1/records/00000000-0000-7000-8000-000000000000'],
+    ['post', '/v1/records/00000000-0000-7000-8000-000000000000/close'],
+    ['post', '/v1/records/00000000-0000-7000-8000-000000000000/reopen'],
+    ['post', '/v1/drafts/00000000-0000-7000-8000-000000000000/reply'],
+    ['post', '/v1/drafts/00000000-0000-7000-8000-000000000000/reopen'],
+    ['post', '/v1/messages/00000000-0000-7000-8000-000000000000/drafts'],
+    ['post', '/v1/messages/00000000-0000-7000-8000-000000000000/dismiss'],
+    ['get', '/v1/staff'],
+    ['post', '/v1/staff'],
+    ['patch', '/v1/staff/00000000-0000-7000-8000-000000000000'],
+    ['post', '/v1/staff/00000000-0000-7000-8000-000000000000/link'],
+    ['post', '/v1/auth/password'],
     ['get', '/v1/overview'],
   ] as const)('%s %s needs a login', async (method, path) => {
     await request(app.getHttpServer())[method](path).expect(401);

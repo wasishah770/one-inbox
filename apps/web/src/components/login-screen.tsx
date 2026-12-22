@@ -138,8 +138,18 @@ export function LoginScreen({ demo }: { demo: Demo | null }) {
             {state === 'waiting' ? 'Log in' : 'Opening the inbox'}
           </button>
 
+          <details className="mt-6">
+            <summary className="text-link min-h-11 py-2 font-medium">
+              No account, or forgot your password?
+            </summary>
+            <p className="mt-1">
+              Ask your admin. They open the Team page and send you a link, and you choose your own
+              password with it.
+            </p>
+          </details>
+
           {demo !== null && (
-            <div className="mt-7 border-t border-kerb pt-4">
+            <div className="mt-3 border-t border-kerb pt-4">
               <label htmlFor="demo" className="block text-sm">
                 On this computer you can use a sample account:
               </label>

@@ -179,22 +179,28 @@ enum StaffRole {
 }
 
 model Staff {
-  id           String      @id @default(uuid(7)) @db.Uuid
-  fullName     String      @map("full_name") @db.VarChar(120)
-  email        String      @unique @db.VarChar(254)
-  role         StaffRole   @default(REVIEWER)
+  id            String      @id @default(uuid(7)) @db.Uuid
+  fullName      String      @map("full_name") @db.VarChar(120)
+  email         String      @unique @db.VarChar(254)
+  role          StaffRole   @default(REVIEWER)
   // Null means the staff member can review every department.
-  department   Department?
-  active       Boolean     @default(true)
+  department    Department?
+  active        Boolean     @default(true)
   // scrypt hash with its salt. Null means the person cannot log in.
-  passwordHash String?     @map("password_hash") @db.VarChar(255)
-  failedLogins Int         @default(0) @map("failed_logins")
-  lockedUntil  DateTime?   @map("locked_until") @db.Timestamptz(3)
-  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  passwordHash  String?     @map("password_hash") @db.VarChar(255)
+  // One-time link to choose a password, for new staff and forgotten passwords. Only its hash is kept.
+  linkHash      String?     @unique @map("link_hash") @db.Char(64)
+  linkExpiresAt DateTime?   @map("link_expires_at") @db.Timestamptz(3)
+  lastLoginAt   DateTime?   @map("last_login_at") @db.Timestamptz(3)
+  failedLogins  Int         @default(0) @map("failed_logins")
+  lockedUntil   DateTime?   @map("locked_until") @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   reviewedDrafts  Draft[]
-  approvedRecords DepartmentRecord[]
+  approvedRecords DepartmentRecord[] @relation("approvedBy")
+  closedRecords   DepartmentRecord[] @relation("closedBy")
+  addedReplies    MessageReply[]
   sessions        Session[]
 
   @@map("staff")
@@ -259,10 +265,27 @@ model Message {
   agentRuns   AgentRun[]
   drafts      Draft[]
   records     DepartmentRecord[]
+  replies     MessageReply[]
 
   @@unique([channel, externalId])
   @@index([status, receivedAt])
   @@map("messages")
+}
+
+// An answer the sender gave to our questions, pasted in by staff.
+model MessageReply {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  messageId String   @map("message_id") @db.Uuid
+  // Untrusted, like the message itself.
+  body      String   @db.VarChar(2000)
+  addedById String   @map("added_by_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  addedBy Staff   @relation(fields: [addedById], references: [id], onDelete: Restrict)
+
+  @@index([messageId, createdAt])
+  @@map("message_replies")
 }
 
 enum AttachmentKind {
@@ -381,30 +404,43 @@ model Draft {
   @@map("drafts")
 }
 
+enum RecordStatus {
+  // The department still has to act on it.
+  OPEN
+  DONE
+  // Approved by mistake or called off. Cancelling a booking makes its plot available again.
+  CANCELLED
+}
+
 // An official, approved record in a department's register.
 model DepartmentRecord {
-  id            String     @id @default(uuid(7)) @db.Uuid
+  id            String       @id @default(uuid(7)) @db.Uuid
   // Running number for human-readable references such as SAL-000042.
-  serial        Int        @unique @default(autoincrement())
+  serial        Int          @unique @default(autoincrement())
   department    Department
-  recordType    RecordType @map("record_type")
+  recordType    RecordType   @map("record_type")
   payload       Json
-  summary       String     @db.VarChar(500)
-  plotId        String?    @map("plot_id") @db.Uuid
-  ownerId       String?    @map("owner_id") @db.Uuid
-  dealerId      String?    @map("dealer_id") @db.Uuid
+  summary       String       @db.VarChar(500)
+  plotId        String?      @map("plot_id") @db.Uuid
+  ownerId       String?      @map("owner_id") @db.Uuid
+  dealerId      String?      @map("dealer_id") @db.Uuid
   // One record per draft: approving the same draft twice cannot create a duplicate.
-  sourceDraftId String     @unique @map("source_draft_id") @db.Uuid
-  messageId     String     @map("message_id") @db.Uuid
-  approvedById  String     @map("approved_by_id") @db.Uuid
-  approvedAt    DateTime   @default(now()) @map("approved_at") @db.Timestamptz(3)
+  sourceDraftId String       @unique @map("source_draft_id") @db.Uuid
+  messageId     String       @map("message_id") @db.Uuid
+  approvedById  String       @map("approved_by_id") @db.Uuid
+  approvedAt    DateTime     @default(now()) @map("approved_at") @db.Timestamptz(3)
+  status        RecordStatus @default(OPEN)
+  closedById    String?      @map("closed_by_id") @db.Uuid
+  closedAt      DateTime?    @map("closed_at") @db.Timestamptz(3)
+  closeNote     String?      @map("close_note") @db.VarChar(1000)
 
   plot        Plot?   @relation(fields: [plotId], references: [id], onDelete: Restrict)
   owner       Owner?  @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   dealer      Dealer? @relation(fields: [dealerId], references: [id], onDelete: Restrict)
   sourceDraft Draft   @relation(fields: [sourceDraftId], references: [id], onDelete: Restrict)
   message     Message @relation(fields: [messageId], references: [id], onDelete: Restrict)
-  approvedBy  Staff   @relation(fields: [approvedById], references: [id], onDelete: Restrict)
+  approvedBy  Staff   @relation("approvedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  closedBy    Staff?  @relation("closedBy", fields: [closedById], references: [id], onDelete: Restrict)
 
   @@index([department, approvedAt])
   @@index([plotId])

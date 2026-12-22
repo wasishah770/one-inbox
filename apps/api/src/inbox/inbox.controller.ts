@@ -17,6 +17,7 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import {
   CreateMessageSchema,
   ListMessagesSchema,
+  OverviewQuerySchema,
   UPLOAD_LIMITS,
   type CreateMessage,
   type InboxOverview,
@@ -24,6 +25,7 @@ import {
   type MessageDetail,
   type MessagePage,
   type MessageReceipt,
+  type OverviewQuery,
   type StaffView,
 } from '@one-inbox/shared';
 import type { Response } from 'express';
@@ -57,8 +59,11 @@ export class InboxController {
   }
 
   @Get('overview')
-  overview(@CurrentStaff() staff: StaffView): Promise<InboxOverview> {
-    return this.inbox.overview(staff);
+  overview(
+    @CurrentStaff() staff: StaffView,
+    @Query({ schema: OverviewQuerySchema }) query: OverviewQuery,
+  ): Promise<InboxOverview> {
+    return this.inbox.overview(staff, query);
   }
 
   @Get('messages')

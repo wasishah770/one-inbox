@@ -9,7 +9,10 @@ export default async function StaffLayout({ children }: Readonly<{ children: Rea
     <>
       <Header
         name={staff.fullName}
-        role={staff.department === null ? 'All departments' : departmentLabel(staff.department)}
+        admin={staff.role === 'ADMIN'}
+        role={
+          staff.department === null ? 'Admin, all departments' : departmentLabel(staff.department)
+        }
       />
       <main className="mx-auto w-full max-w-[1320px] px-4 pb-24 sm:px-6">{children}</main>
     </>

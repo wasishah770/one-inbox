@@ -107,4 +107,16 @@ describe('data rules', () => {
       constraint: 'drafts_decided_has_reviewer',
     });
   });
+
+  it('rejects a password link without an end, or stored as plain text', async () => {
+    const setLink = (hash: string, expires: string) =>
+      `UPDATE staff SET link_hash = '${hash}', link_expires_at = ${expires}
+        WHERE email = 'sana.malik@staff.example'`;
+    await expect(inRollback(app, setLink('a'.repeat(64), 'NULL'))).rejects.toMatchObject({
+      constraint: 'staff_link_fields_together',
+    });
+    await expect(inRollback(app, setLink('plain-token', 'now()'))).rejects.toMatchObject({
+      constraint: 'staff_link_hash_hex',
+    });
+  });
 });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DepartmentSchema, type Department } from './departments.js';
 import type { Proposal, RecordType } from './records.js';
+import type { RecordStatus } from './review.js';
 import { normalizePkPhone } from './text.js';
 
 // Contracts of the inbox API, shared by the API and the web app.
@@ -17,6 +18,16 @@ export const MESSAGE_STATUSES = [
   'FAILED',
 ] as const;
 export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
+
+/** The three steps every message goes through, as staff see them. */
+export const STAGES = ['TO_READ', 'TO_CHECK', 'DONE'] as const;
+export type Stage = (typeof STAGES)[number];
+
+export const STAGE_STATUSES: Readonly<Record<Stage, readonly MessageStatus[]>> = {
+  TO_READ: ['RECEIVED', 'PROCESSING', 'FAILED'],
+  TO_CHECK: ['NEEDS_INFO', 'AWAITING_REVIEW'],
+  DONE: ['COMPLETED'],
+};
 
 /** Limits for one message. The total stays under Vercel's 4.5 MB request limit. */
 export const UPLOAD_LIMITS = {
@@ -56,13 +67,24 @@ export const CreateMessageSchema = z.strictObject({
 export type CreateMessage = z.output<typeof CreateMessageSchema>;
 
 export const ListMessagesSchema = z.strictObject({
-  status: z.enum(MESSAGE_STATUSES).optional(),
+  stage: z.enum(STAGES).optional(),
+  /** Finds text in the message, its files, its drafts, and the sender's name or phone. */
+  q: optionalText(100),
   department: DepartmentSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
   /** The nextCursor of the previous page. */
   cursor: z.uuid().optional(),
 });
 export type ListMessages = z.output<typeof ListMessagesSchema>;
+
+export interface DraftSummary {
+  readonly id: string;
+  readonly department: Department;
+  readonly recordType: RecordType;
+  readonly summary: string;
+  readonly plotCode: string | null;
+  readonly status: DraftView['status'];
+}
 
 export interface MessageSummary {
   readonly id: string;
@@ -72,8 +94,10 @@ export interface MessageSummary {
   readonly preview: string;
   readonly receivedAt: string;
   readonly status: MessageStatus;
+  /** True while the message waits for the agent or is being read. */
+  readonly queued: boolean;
   readonly attachmentCount: number;
-  readonly departments: readonly Department[];
+  readonly drafts: readonly DraftSummary[];
 }
 
 export interface MessagePage {
@@ -81,8 +105,13 @@ export interface MessagePage {
   readonly nextCursor: string | null;
 }
 
-/** Drafts that wait for a decision, for each department the staff member works with. */
+export const OverviewQuerySchema = z.strictObject({ department: DepartmentSchema.optional() });
+export type OverviewQuery = z.output<typeof OverviewQuerySchema>;
+
 export interface InboxOverview {
+  /** Messages in each step. */
+  readonly stages: Readonly<Record<Stage, number>>;
+  /** Drafts that wait for a decision, for each department the staff member works with. */
   readonly waiting: Readonly<Partial<Record<Department, number>>>;
 }
 
@@ -109,16 +138,40 @@ export interface DraftView {
   readonly reviewedBy: string | null;
   readonly reviewNote: string | null;
   /** Reference of the official record, once approved. */
-  readonly recordReference: string | null;
+  /** The official record an approval created. */
+  readonly record: {
+    readonly id: string;
+    readonly reference: string;
+    readonly status: RecordStatus;
+  } | null;
 }
 
-export interface MessageDetail extends Omit<MessageSummary, 'preview' | 'attachmentCount'> {
+/** An answer the sender gave to our questions. */
+export interface ReplyView {
+  readonly id: string;
+  readonly body: string;
+  readonly addedBy: string;
+  readonly createdAt: string;
+}
+
+export interface HistoryEntry {
+  readonly at: string;
+  /** Name of the staff member, or null for the AI and the system. */
+  readonly who: string | null;
+  readonly action: string;
+  readonly recordType: RecordType | null;
+}
+
+export interface MessageDetail extends Omit<
+  MessageSummary,
+  'preview' | 'attachmentCount' | 'drafts'
+> {
   readonly senderEmail: string | null;
-  /** True while the message waits for the agent or is being read. */
-  readonly queued: boolean;
   readonly body: string | null;
   readonly attachments: readonly AttachmentView[];
+  readonly replies: readonly ReplyView[];
   readonly drafts: readonly DraftView[];
+  readonly history: readonly HistoryEntry[];
   /** What the agent looked up in its latest run. */
   readonly lookups: readonly {
     readonly tool: string;

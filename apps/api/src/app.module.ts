@@ -5,7 +5,9 @@ import { ConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InboxModule } from './inbox/inbox.module.js';
+import { RecordsModule } from './records/records.module.js';
 import { ReviewModule } from './review/review.module.js';
+import { TeamModule } from './team/team.module.js';
 
 @Module({
   imports: [
@@ -16,6 +18,8 @@ import { ReviewModule } from './review/review.module.js';
     AgentModule,
     InboxModule,
     ReviewModule,
+    RecordsModule,
+    TeamModule,
   ],
 })
 export class AppModule {}

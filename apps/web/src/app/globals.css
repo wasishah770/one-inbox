@@ -115,6 +115,139 @@
     text-decoration-thickness: 2px;
   }
 
+  /* The enamel number plate on the gate of a plot, held by two screws. */
+  .plate {
+    position: relative;
+    display: inline-flex;
+    min-width: 92px;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 18px;
+    border: 2px solid var(--color-ink);
+    border-radius: 4px;
+    background: #fff;
+    box-shadow:
+      inset 0 0 0 2px #fff,
+      inset 0 0 0 3px var(--color-kerb),
+      1px 2px 0 var(--color-pencil),
+      3px 5px 6px -2px rgb(28 27 24 / 0.35);
+    font-size: 17px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .plate::before,
+  .plate::after {
+    position: absolute;
+    top: 50%;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--color-pencil);
+    content: '';
+    translate: 0 -50%;
+  }
+  .plate::before {
+    left: 7px;
+  }
+  .plate::after {
+    right: 7px;
+  }
+  .plate-large {
+    min-width: 132px;
+    height: 52px;
+    font-size: 26px;
+  }
+  /* The place where a plate would hang. */
+  .plate-empty {
+    border: 2px dashed #8f8e85;
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-pencil);
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .plate-empty::before,
+  .plate-empty::after {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px #8f8e85;
+  }
+
+  /* Tables are pages of a register: a double rule under the head, and ruled columns. */
+  .ledger {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }
+  .ledger thead th {
+    padding: 14px 16px 10px;
+    border-bottom: 5px double var(--color-ink);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .ledger td {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--color-kerb);
+    vertical-align: middle;
+  }
+  .ledger td + td,
+  .ledger thead th + th {
+    border-left: 1px solid var(--color-kerb);
+  }
+  .ledger .day th {
+    padding: 18px 16px 6px;
+    border-bottom: 1px solid var(--color-ink);
+    font-weight: 700;
+  }
+  .ledger tbody tr:not(.day) {
+    position: relative;
+  }
+  .ledger tbody tr:not(.day):hover {
+    background: rgb(255 225 0 / 0.14);
+  }
+  /* One link per row covers all of it. Other controls in the row stand above that link. */
+  .row-link::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
+  .above-row-link {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* On a phone every row becomes a card, and each value stands on its own line. */
+  @media (width < 768px) {
+    .ledger,
+    .ledger tbody,
+    .ledger .day,
+    .ledger .day th {
+      display: block;
+    }
+    .ledger thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .ledger tbody tr:not(.day) {
+      display: grid;
+      gap: 10px;
+      padding: 16px;
+      border-bottom: 1px solid var(--color-pencil);
+    }
+    .ledger td {
+      padding: 0;
+      border: 0 !important;
+      text-align: left !important;
+    }
+    .ledger td:empty {
+      display: none;
+    }
+  }
+
   /* The rubber stamp on a decided draft. */
   .stamp {
     border: 3px solid currentColor;
