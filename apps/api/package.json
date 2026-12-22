@@ -17,6 +17,8 @@
     "agent:try": "pnpm build && node dist/agent/try.js"
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/platform-express": "catalog:",
@@ -30,6 +32,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "catalog:",
     "@nestjs/cli": "catalog:",
     "@nestjs/testing": "catalog:",
     "@swc/core": "catalog:",

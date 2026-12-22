@@ -21,7 +21,7 @@ export interface DealerSearch extends PersonSearch {
 }
 
 /**
- * Read-only lookups for the agent (and later the MCP server). Results leave out national ID
+ * Read-only lookups for the agent and the MCP server. Results leave out national ID
  * numbers and show only the end of phone numbers, so personal data is not sent to the AI
  * provider when it is not needed.
  */

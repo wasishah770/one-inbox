@@ -52,6 +52,10 @@ catalog:
   '@types/pg': 8.23.1
   # AI (Groq free tier: agent, vision, speech-to-text)
   groq-sdk: 1.6.0
+  # MCP server (the client is used by its tests)
+  '@modelcontextprotocol/server': 2.6.0
+  '@modelcontextprotocol/client': 2.6.0
+  '@modelcontextprotocol/node': 2.1.3
 
 # Security overrides for exact pins inside CLI packages.
 # Remove each one when the upstream package ships the fix (see docs/technology-decisions.md §4).

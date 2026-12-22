@@ -14,6 +14,10 @@ const EnvSchema = z.object({
   // Where voice notes and images are kept in local development. Relative to the repository root.
   UPLOAD_DIR: z.string().min(1).default('.data/uploads'),
   GROQ_API_KEY: z.string({ error: 'must be set (https://console.groq.com/keys)' }).min(1),
+  // Secret for the MCP server. Empty switches the MCP server off.
+  MCP_TOKEN: z
+    .union([z.literal(''), z.string().min(32, 'must have at least 32 characters, or be empty')])
+    .default(''),
 });
 
 export interface AppEnv {
@@ -22,6 +26,8 @@ export interface AppEnv {
   readonly databaseUrl: string;
   readonly groqApiKey: string;
   readonly uploadDir: string;
+  /** Null when the MCP server is switched off. */
+  readonly mcpToken: string | null;
   /** Cookies are sent over HTTPS only. Off in development, which runs on plain HTTP. */
   readonly secureCookies: boolean;
 }
@@ -45,6 +51,7 @@ export function loadEnv(source: NodeJS.ProcessEnv): AppEnv {
     databaseUrl: env.DATABASE_URL,
     groqApiKey: env.GROQ_API_KEY,
     uploadDir: resolve(import.meta.dirname, '../../../..', env.UPLOAD_DIR),
+    mcpToken: env.MCP_TOKEN === '' ? null : env.MCP_TOKEN,
     secureCookies: env.NODE_ENV === 'production',
   };
 }

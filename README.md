@@ -8,13 +8,14 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 
 ## Status
 
-| Part                                                                  | State   |
-| --------------------------------------------------------------------- | ------- |
-| PostgreSQL schema, sample data, local database in Docker              | Done    |
-| AI agent with lookup tools and checks                                 | Done    |
-| Inbox API with voice notes, images and background processing          | Done    |
-| Staff accounts, login, review screens and records                     | Done    |
-| MCP server, accuracy test set, full Docker Compose, Vercel deployment | Planned |
+| Part                                                         | State   |
+| ------------------------------------------------------------ | ------- |
+| PostgreSQL schema, sample data, local database in Docker     | Done    |
+| AI agent with lookup tools and checks                        | Done    |
+| Inbox API with voice notes, images and background processing | Done    |
+| Staff accounts, login, review screens and records            | Done    |
+| MCP server for other AI applications                         | Done    |
+| Accuracy test set, full Docker Compose, Vercel deployment    | Planned |
 
 ## What you need
 
@@ -161,6 +162,35 @@ curl -b cookies.txt -F "channel=WHATSAPP" -F "body=Salam, A-133 ki slip" -F "fil
 | `POST /v1/auth/password`          | Change your own password                                                  |
 | `GET /v1/health/ready`            | Whether the API and its database work (no login)                          |
 
+## Connect another AI application (MCP)
+
+The API is also an [MCP](https://modelcontextprotocol.io) server, so applications such as Claude Code can use the same lookups as the agent. It only reads: no tool can create, change or approve anything. It is off until you set a token.
+
+1. Create a token:
+
+   ```
+   node -e "console.log(crypto.randomBytes(32).toString('base64url'))"
+   ```
+
+2. Put it after `MCP_TOKEN=` in `.env.local` (add that line if it is missing) and start `pnpm dev` again.
+3. Connect your application to `http://localhost:3001/mcp` (Streamable HTTP) with the header `Authorization: Bearer <token>`. In Claude Code:
+
+   ```
+   claude mcp add --transport http one-inbox http://localhost:3001/mcp --header "Authorization: Bearer <token>"
+   ```
+
+Then ask, for example, "Which 5 marla plots are for sale in Itehad Town?"
+
+| Tool                     | What it returns                                                              |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `get_plot`               | Size, status, list price and owner of a plot                                 |
+| `get_dues`               | Overdue installments, late fees, next due date and latest payments of a plot |
+| `search_available_plots` | Plots for sale by block, size and maximum price                              |
+| `find_owners`            | Owners by name or phone                                                      |
+| `find_dealers`           | Dealers by name, agency or phone                                             |
+
+Anyone with the token can look up every owner and dealer, so treat it like a password. Answers never contain ID card numbers and show only the last four digits of phone numbers. Every answered lookup is written to the audit log.
+
 ## Commands
 
 | Command           | What it does                                                        |
@@ -210,6 +240,8 @@ Received messages are queued in the database, so none is lost if the app stops. 
 | The login says "Wrong email or password"       | Run `pnpm db:seed`; it sets the password of sample staff who have none                               |
 | An error mentions a missing table or column    | Run `pnpm db:deploy`, then start the app again                                                       |
 | The page says the server did not answer        | Check the terminal of `pnpm dev` for an error, and that the database runs                            |
+| An MCP client gets error 404                   | `MCP_TOKEN` is empty in `.env.local`, or the app was not started again after setting it              |
+| An MCP client gets error 401                   | The token in its `Authorization` header differs from `MCP_TOKEN`                                     |
 | The agent reports error 401                    | The Groq key in `.env.local` is wrong                                                                |
 | The agent reports error 429                    | The free Groq limit is used up. Wait a while and try again                                           |
 | Prisma warns about Node 26 or offers version 8 | Ignore both. Prisma works on Node 26 here, and that version 8 is a pre-release                       |

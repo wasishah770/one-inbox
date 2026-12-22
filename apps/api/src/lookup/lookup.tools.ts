@@ -33,8 +33,8 @@ const name = z.string().max(120).nullish();
 const phone = z.string().max(20).nullish();
 
 /**
- * The only things the agent can do. All of them read; none can create, change or approve
- * anything, so a message that tricks the model still cannot alter a record.
+ * The only things the agent and MCP clients can do. All of them read; none can create, change or
+ * approve anything, so a message that tricks the model still cannot alter a record.
  */
 export const LOOKUP_TOOLS: readonly LookupTool[] = [
   defineTool({

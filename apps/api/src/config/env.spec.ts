@@ -13,6 +13,7 @@ describe('loadEnv', () => {
       databaseUrl: DATABASE_URL,
       groqApiKey: GROQ_API_KEY,
       uploadDir: expect.stringMatching(/[\\/]\.data[\\/]uploads$/) as unknown,
+      mcpToken: null,
       secureCookies: false,
     });
   });
@@ -35,6 +36,14 @@ describe('loadEnv', () => {
   it('requires DATABASE_URL and GROQ_API_KEY', () => {
     expect(() => loadEnv({})).toThrow(/DATABASE_URL: must be set/);
     expect(() => loadEnv({ DATABASE_URL })).toThrow(/GROQ_API_KEY: must be set/);
+  });
+
+  it('switches the MCP server off without a token, and refuses a short one', () => {
+    expect(loadEnv({ ...required, MCP_TOKEN: '' }).mcpToken).toBeNull();
+    expect(loadEnv({ ...required, MCP_TOKEN: 'x'.repeat(32) }).mcpToken).toHaveLength(32);
+    const short = () => loadEnv({ ...required, MCP_TOKEN: 'too-short' });
+    expect(short).toThrow(/MCP_TOKEN: must have at least 32/);
+    expect(short).not.toThrow(/too-short/);
   });
 
   it('rejects a non-Postgres DATABASE_URL without revealing its value', () => {
