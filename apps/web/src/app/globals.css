@@ -1,15 +1,164 @@
 @import 'tailwindcss';
 
+/*
+ * An architect's model table: concrete grey, white card, black print and one yellow marker.
+ * Light falls from the upper left everywhere, in the 3D model and on the page.
+ */
+@theme {
+  --font-sans: var(--font-hanken), 'Segoe UI', 'Noto Sans', sans-serif;
+  --color-concrete: #d9d8d2;
+  --color-kerb: #c3c2ba;
+  --color-card: #fdfdfb;
+  --color-ink: #1c1b18;
+  --color-pencil: #55544d;
+  --color-marker: #ffe100;
+  --color-marker-side: #c9b100;
+  --color-alarm: #a8221a;
+  --shadow-card: 1px 2px 2px rgb(28 27 24 / 0.1), 10px 18px 30px -14px rgb(28 27 24 / 0.34);
+  --shadow-high: 2px 4px 6px rgb(28 27 24 / 0.12), 24px 40px 70px -24px rgb(28 27 24 / 0.5);
+}
+
 :root {
   color-scheme: light;
 }
 
-body {
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    'Noto Sans',
-    sans-serif;
+@layer base {
+  body {
+    background: var(--color-concrete);
+    color: var(--color-ink);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  button,
+  select,
+  summary,
+  [type='file'] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Buttons are little blocks: they stand on the page and go down when pressed. */
+  .block-button {
+    --side: #b2b1a8;
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 18px;
+    border-radius: 3px;
+    background: #eeede8;
+    box-shadow:
+      0 4px 0 var(--side),
+      5px 9px 10px -3px rgb(28 27 24 / 0.3);
+    font-weight: 600;
+    transition:
+      transform 90ms ease-out,
+      box-shadow 90ms ease-out;
+  }
+  .block-button:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow:
+      0 5px 0 var(--side),
+      6px 11px 12px -3px rgb(28 27 24 / 0.3);
+  }
+  .block-button:active:not(:disabled) {
+    transform: translateY(4px);
+    box-shadow:
+      0 0 0 var(--side),
+      1px 2px 3px rgb(28 27 24 / 0.3);
+  }
+  .block-button:disabled {
+    color: var(--color-pencil);
+    background: #dddcd6;
+  }
+  .block-button-primary:not(:disabled) {
+    --side: var(--color-marker-side);
+    background: var(--color-marker);
+  }
+
+  .input {
+    width: 100%;
+    min-height: 44px;
+    padding: 9px 12px;
+    border: 1px solid #8f8e85;
+    border-radius: 3px;
+    background: #fff;
+    font-size: 16px;
+  }
+  .input[aria-invalid='true'] {
+    border-color: var(--color-alarm);
+    box-shadow: inset 0 0 0 1px var(--color-alarm);
+  }
+
+  .text-link {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .text-link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  /* The rubber stamp on a decided draft. */
+  .stamp {
+    border: 3px solid currentColor;
+    border-radius: 4px;
+    transform: rotate(-5deg);
+  }
+  .stamp-press {
+    animation: press 420ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  }
+
+  dialog::backdrop {
+    background: rgb(28 27 24 / 0.45);
+  }
+  dialog[open] {
+    animation: lay-down 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+@keyframes press {
+  0% {
+    opacity: 0;
+    transform: perspective(500px) translateZ(190px) rotate(-14deg);
+  }
+  62% {
+    opacity: 1;
+    transform: perspective(500px) translateZ(-14px) rotate(-5deg);
+  }
+  100% {
+    transform: perspective(500px) translateZ(0) rotate(-5deg);
+  }
+}
+
+@keyframes lay-down {
+  from {
+    opacity: 0;
+    transform: perspective(1200px) translateY(-24px) rotateX(7deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

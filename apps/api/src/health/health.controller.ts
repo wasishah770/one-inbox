@@ -1,4 +1,5 @@
 import { Controller, Get, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Public } from '../auth/auth.guard.js';
 import { PrismaService } from '../database/prisma.service.js';
 
 export interface HealthStatus {
@@ -9,6 +10,7 @@ export interface ReadinessStatus extends HealthStatus {
   readonly database: 'up';
 }
 
+@Public()
 @Controller('health')
 export class HealthController {
   private readonly logger = new Logger(HealthController.name);

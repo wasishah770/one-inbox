@@ -19,12 +19,15 @@ import {
   ListMessagesSchema,
   UPLOAD_LIMITS,
   type CreateMessage,
+  type InboxOverview,
   type ListMessages,
   type MessageDetail,
   type MessagePage,
   type MessageReceipt,
+  type StaffView,
 } from '@one-inbox/shared';
 import type { Response } from 'express';
+import { CurrentStaff } from '../auth/auth.guard.js';
 import { InboxService } from './inbox.service.js';
 
 @Controller()
@@ -39,16 +42,23 @@ export class InboxController {
     }),
   )
   async receive(
+    @CurrentStaff() staff: StaffView,
     @Body({ schema: CreateMessageSchema }) message: CreateMessage,
     @UploadedFiles() files: readonly { readonly buffer: Buffer }[] | undefined,
     @Res({ passthrough: true }) response: Response,
   ): Promise<MessageReceipt> {
     const receipt = await this.inbox.receive(
+      staff,
       message,
       (files ?? []).map(({ buffer }) => buffer),
     );
     response.status(receipt.duplicate ? 200 : 201);
     return receipt;
+  }
+
+  @Get('overview')
+  overview(): Promise<InboxOverview> {
+    return this.inbox.overview();
   }
 
   @Get('messages')

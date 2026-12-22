@@ -179,20 +179,39 @@ enum StaffRole {
 }
 
 model Staff {
-  id         String      @id @default(uuid(7)) @db.Uuid
-  fullName   String      @map("full_name") @db.VarChar(120)
-  email      String      @unique @db.VarChar(254)
-  role       StaffRole   @default(REVIEWER)
+  id           String      @id @default(uuid(7)) @db.Uuid
+  fullName     String      @map("full_name") @db.VarChar(120)
+  email        String      @unique @db.VarChar(254)
+  role         StaffRole   @default(REVIEWER)
   // Null means the staff member can review every department.
-  department Department?
-  active     Boolean     @default(true)
-  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  department   Department?
+  active       Boolean     @default(true)
+  // scrypt hash with its salt. Null means the person cannot log in.
+  passwordHash String?     @map("password_hash") @db.VarChar(255)
+  failedLogins Int         @default(0) @map("failed_logins")
+  lockedUntil  DateTime?   @map("locked_until") @db.Timestamptz(3)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   reviewedDrafts  Draft[]
   approvedRecords DepartmentRecord[]
+  sessions        Session[]
 
   @@map("staff")
+}
+
+model Session {
+  // SHA-256 of the token in the browser's cookie, so a database leak exposes no usable session.
+  tokenHash String   @id @map("token_hash") @db.Char(64)
+  staffId   String   @map("staff_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId])
+  @@index([expiresAt])
+  @@map("sessions")
 }
 
 // ---------------------------------------------------------------------------

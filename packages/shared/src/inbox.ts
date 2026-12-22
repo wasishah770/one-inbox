@@ -81,6 +81,11 @@ export interface MessagePage {
   readonly nextCursor: string | null;
 }
 
+/** Drafts that wait for a decision, per department. */
+export interface InboxOverview {
+  readonly waiting: Readonly<Record<Department, number>>;
+}
+
 export interface AttachmentView {
   readonly id: string;
   readonly kind: 'VOICE' | 'IMAGE';
@@ -101,10 +106,16 @@ export interface DraftView {
   readonly warnings: readonly string[];
   readonly status: 'PENDING_REVIEW' | 'NEEDS_INFO' | 'APPROVED' | 'REJECTED';
   readonly version: number;
+  readonly reviewedBy: string | null;
+  readonly reviewNote: string | null;
+  /** Reference of the official record, once approved. */
+  readonly recordReference: string | null;
 }
 
 export interface MessageDetail extends Omit<MessageSummary, 'preview' | 'attachmentCount'> {
   readonly senderEmail: string | null;
+  /** True while the message waits for the agent or is being read. */
+  readonly queued: boolean;
   readonly body: string | null;
   readonly attachments: readonly AttachmentView[];
   readonly drafts: readonly DraftView[];

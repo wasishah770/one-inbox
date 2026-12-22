@@ -13,6 +13,7 @@ import { configureApp } from '../../src/app.setup.js';
 import { PrismaService } from '../../src/database/prisma.service.js';
 import { JobWorker } from '../../src/jobs/job-worker.service.js';
 import { ScriptedModel } from '../scripted-model.js';
+import { seedSampleData, sessionCookie } from '../sessions.js';
 import { TEST_UPLOAD_DIR } from '../upload-dir.js';
 
 type App = Parameters<typeof request>[0];
@@ -64,7 +65,7 @@ let worker: JobWorker;
 const model = new ScriptedModel();
 const reader = new ScriptedReader();
 
-const http = () => request(app.getHttpServer());
+let http: () => ReturnType<typeof request.agent>;
 const send = (fields: object) => http().post('/v1/messages').send(fields);
 const receiptOf = (response: request.Response) => response.body as MessageReceipt;
 const detail = async (id: string) =>
@@ -93,6 +94,9 @@ beforeAll(async () => {
   await app.init();
   prisma = app.get(PrismaService);
   worker = app.get(JobWorker);
+  await seedSampleData();
+  const cookie = await sessionCookie(prisma, 'ayesha.khan@staff.example');
+  http = () => request.agent(app.getHttpServer()).set('Cookie', cookie);
 });
 
 beforeEach(() => {

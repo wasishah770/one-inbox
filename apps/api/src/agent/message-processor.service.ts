@@ -4,7 +4,13 @@ import type { Attachment, Message, Prisma } from '../generated/prisma/client.js'
 import { LookupService } from '../lookup/lookup.service.js';
 import { AttachmentReader } from './attachment-reader.service.js';
 import { AgentService, RunLog, type AgentInput } from './agent.service.js';
-import { checkProposal, type CheckedDraft } from './draft-checks.js';
+import {
+  checkProposal,
+  INSTRUCTIONS_WARNING,
+  TOO_LONG_WARNING,
+  UNREADABLE_WARNING,
+  type CheckedDraft,
+} from './draft-checks.js';
 
 const MAX_TEXT_LENGTH = 6_000;
 
@@ -67,15 +73,13 @@ export class MessageProcessor {
       for (const record of output.records) {
         const draft = await checkProposal(record, input, this.lookup);
         if (output.containsInstructionsToSystem) {
-          draft.warnings.unshift(
-            'This message tries to give instructions to the system. They were ignored.',
-          );
+          draft.warnings.unshift(INSTRUCTIONS_WARNING);
         }
         if (fullText.length > MAX_TEXT_LENGTH) {
-          draft.warnings.push('The message was too long; only the first part was read.');
+          draft.warnings.push(TOO_LONG_WARNING);
         }
         if (unreadable > 0) {
-          draft.warnings.push('An attachment could not be read. Please open it and check.');
+          draft.warnings.push(UNREADABLE_WARNING);
         }
         drafts.push(draft);
       }

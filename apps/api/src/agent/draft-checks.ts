@@ -1,10 +1,11 @@
 import {
   amountsInText,
+  missingFields,
   normalizePkPhone,
   normalizePlotCode,
   RECORD_DEPARTMENT,
-  REQUIRED_FIELDS,
   type Department,
+  type EditDraft,
   type Proposal,
 } from '@one-inbox/shared';
 import type { LookupService } from '../lookup/lookup.service.js';
@@ -32,18 +33,15 @@ export async function checkProposal(
   const warnings: string[] = [];
   const payload = normalizePayload(proposal.payload, input, warnings);
   checkAmounts(payload, input, warnings);
-  checkDates(payload, input, warnings);
+  checkDates(payload, input.today, warnings);
 
   // Ask about exactly the required fields that are missing: a gap is never missed, and the sender
   // is not bothered with questions the department does not need answered.
-  const openQuestions = REQUIRED_FIELDS[proposal.recordType]
-    .filter((field) => isMissing((payload as Record<string, unknown>)[field]))
-    .map(
-      (field) =>
-        proposal.openQuestions.find((asked) => asked.field === field)?.question ??
-        DEFAULT_QUESTIONS[field] ??
-        `Please tell us: ${field}`,
-    );
+  const openQuestions = missingFields(proposal.recordType, payload).map(
+    (field) =>
+      proposal.openQuestions.find((asked) => asked.field === field)?.question ??
+      defaultQuestion(field),
+  );
 
   const checked = { ...proposal, payload } as Proposal;
   await checkAgainstRegister(checked, lookup, warnings);
@@ -58,8 +56,43 @@ export async function checkProposal(
   };
 }
 
-function isMissing(value: unknown): boolean {
-  return value === null || (Array.isArray(value) && value.length === 0);
+/** Checks a draft again after staff edited it. Their amounts need not be in the message. */
+export async function recheckDraft(
+  edit: Pick<EditDraft, 'recordType' | 'payload'>,
+  today: string,
+  lookup: LookupService,
+): Promise<{
+  payload: Proposal['payload'];
+  missing: string[];
+  openQuestions: string[];
+  warnings: string[];
+}> {
+  const warnings: string[] = [];
+  const payload = normalizePayload(edit.payload, null, warnings);
+  checkDates(payload, today, warnings);
+  await checkAgainstRegister(
+    { recordType: edit.recordType, payload } as Proposal,
+    lookup,
+    warnings,
+  );
+  const missing = missingFields(edit.recordType, payload);
+  return { payload, missing, openQuestions: missing.map(defaultQuestion), warnings };
+}
+
+export const INSTRUCTIONS_WARNING =
+  'This message tries to give instructions to the system. They were ignored.';
+export const TOO_LONG_WARNING = 'The message was too long; only the first part was read.';
+export const UNREADABLE_WARNING = 'An attachment could not be read. Please open it and check.';
+
+/** Warnings about the message itself, which stay true whatever staff change in the draft. */
+export const MESSAGE_WARNINGS: ReadonlySet<string> = new Set([
+  INSTRUCTIONS_WARNING,
+  TOO_LONG_WARNING,
+  UNREADABLE_WARNING,
+]);
+
+function defaultQuestion(field: string): string {
+  return DEFAULT_QUESTIONS[field] ?? `Please tell us: ${field}`;
 }
 
 const DEFAULT_QUESTIONS: Readonly<Record<string, string>> = {
@@ -79,10 +112,12 @@ const DEFAULT_QUESTIONS: Readonly<Record<string, string>> = {
 
 function normalizePayload(
   payload: Proposal['payload'],
-  input: AgentInput,
+  /** Null for staff edits, whose phone numbers need not be in the message. */
+  input: AgentInput | null,
   warnings: string[],
 ): Proposal['payload'] {
-  const known = `${input.text} ${input.senderPhone ?? ''}`.replace(/\D/g, '');
+  const known =
+    input === null ? null : `${input.text} ${input.senderPhone ?? ''}`.replace(/\D/g, '');
   const entries = Object.entries(payload).map(([field, value]): [string, unknown] => {
     if (typeof value !== 'string') return [field, value];
     if (field === 'plotCode') return [field, normalizePlotCode(value) ?? value];
@@ -92,7 +127,7 @@ function normalizePayload(
         warnings.push(`Phone number "${value}" does not look valid.`);
         return [field, value];
       }
-      if (!known.includes(phone.slice(3))) {
+      if (known !== null && !known.includes(phone.slice(3))) {
         warnings.push(`Phone number ${phone} does not appear in the message.`);
       }
       return [field, phone];
@@ -116,14 +151,14 @@ function checkAmounts(payload: unknown, input: AgentInput, warnings: string[]): 
 }
 
 /** Promises must lie ahead and past events behind; the usual cause is a wrong year. */
-function checkDates(payload: unknown, input: AgentInput, warnings: string[]): void {
+function checkDates(payload: unknown, today: string, warnings: string[]): void {
   if (typeof payload !== 'object' || payload === null) return;
   for (const [field, value] of Object.entries(payload)) {
     if (typeof value !== 'string') {
-      checkDates(value, input, warnings);
-    } else if (field === 'dueBy' && value < input.today) {
+      checkDates(value, today, warnings);
+    } else if (field === 'dueBy' && value < today) {
       warnings.push(`Promised date ${value} is already past. Please check the year.`);
-    } else if (PAST_DATE_FIELDS.has(field) && value > input.today) {
+    } else if (PAST_DATE_FIELDS.has(field) && value > today) {
       warnings.push(`Date ${value} is in the future. Please check it.`);
     }
   }

@@ -13,6 +13,7 @@ describe('loadEnv', () => {
       databaseUrl: DATABASE_URL,
       groqApiKey: GROQ_API_KEY,
       uploadDir: expect.stringMatching(/[\\/]\.data[\\/]uploads$/) as unknown,
+      secureCookies: false,
     });
   });
 

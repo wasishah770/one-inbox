@@ -22,6 +22,8 @@ export interface AppEnv {
   readonly databaseUrl: string;
   readonly groqApiKey: string;
   readonly uploadDir: string;
+  /** Cookies are sent over HTTPS only. Off in development, which runs on plain HTTP. */
+  readonly secureCookies: boolean;
 }
 
 /**
@@ -43,5 +45,6 @@ export function loadEnv(source: NodeJS.ProcessEnv): AppEnv {
     databaseUrl: env.DATABASE_URL,
     groqApiKey: env.GROQ_API_KEY,
     uploadDir: resolve(import.meta.dirname, '../../../..', env.UPLOAD_DIR),
+    secureCookies: env.NODE_ENV === 'production',
   };
 }

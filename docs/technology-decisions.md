@@ -38,6 +38,7 @@
 | Package manager     | pnpm                                                | **12.30.1**                       | 12.30.1                 | pnpm 12.x                   | ✅ Confirmed                                                                                                         |
 | Frontend            | next                                                | **16.5.3**                        | 16.5.3                  | 16.5.x                      | ✅ Confirmed                                                                                                         |
 | Frontend            | react / react-dom                                   | **19.3.1**                        | 19.3.1                  | latest compatible           | ✅ Confirmed                                                                                                         |
+| Frontend            | three / @types/three                                | **0.187.0**                       | 0.188.0                 | —                           | ✅ MIT. 0.188.0 was one day old, inside the 3-day release-age guard                                                  |
 | Backend             | @nestjs/core, common, platform-express, testing     | **12.7.4**                        | 12.7.4                  | 12.x                        | ✅ Confirmed (see §4 release-age note)                                                                               |
 | Backend             | @nestjs/cli                                         | **12.0.15**                       | 12.0.15                 | —                           | ✅                                                                                                                   |
 | ORM                 | prisma / @prisma/client / @prisma/adapter-pg        | **7.10.1**                        | 7.10.1 (8.0 is RC only) | 7.x                         | ✅ Confirmed. 8.0 RC excluded                                                                                        |
@@ -94,6 +95,12 @@ The final list of packages per workspace will be set during scaffolding. Anythin
 - **Docs:** https://react.dev
 - **Compatibility:** meets Next 16.5.3's peer range. `@types/react@19.3.4` matches.
 - **Excluded:** `19.3.0-canary-*`, `0.0.0-experimental-*`.
+
+### three 0.187.0: the 3D scale model
+
+- **Docs:** https://threejs.org/docs/ · MIT license, no runtime dependencies.
+- **Use:** the model of the society on the login page, and the six department buildings above the inbox. It is loaded after the page, so the forms and links work before it arrives and without it (no WebGL). Everything is built from code: there are no model files, and no extra React 3D library.
+- **Care for the device:** with "reduce motion" switched on, the model stands still. The inbox model draws only while something moves.
 
 ### NestJS 12.7.4 (@nestjs/cli 12.0.15)
 
@@ -296,8 +303,7 @@ GitHub repo (pnpm monorepo)
 ├── apps/api  ──► Vercel project "one-inbox-api"  (NestJS 12, one function)
 │                   ├── REST API      /v1/*
 │                   ├── MCP endpoint  /mcp   (Streamable HTTP, stateless)
-│                   ├── Job runner    /internal/jobs/*   (cron + waitUntil)
-│                   └── SSE           /v1/events
+│                   └── Job runner    /internal/jobs/*   (cron + waitUntil)
 └── packages/*  (shared Zod contracts, config. Not deployed separately)
 
 Neon Postgres (Vercel Marketplace)    Vercel Blob (private store per environment)
@@ -409,7 +415,8 @@ Everything else in the stack is open-source software with no service fees: Node.
 10. **Background jobs:** Postgres outbox + `waitUntil` + a daily Cron sweeper + manual retry from the UI. Vercel Queues and Workflows deferred while they (or their NestJS support) are Beta.
 11. **Neon plan:** Free.
 12. **Region:** Singapore (`sin1` / `aws-ap-southeast-1`) for functions, database and Blob. Users are in Pakistan (§5.7).
-13. **Realtime:** SSE plus refetch, no WebSockets.
+13. **Realtime:** a page that waits for the agent refetches every 2.5 seconds. Changed from SSE in phase 5: an agent run takes seconds, and an open connection per page would use up function time on Vercel.
+    Staff login uses sessions in the database: a random token in an HttpOnly, SameSite=Lax cookie, stored only as a SHA-256 hash, valid for 12 hours. Passwords are hashed with scrypt from Node's own crypto module, so no login library or service is needed.
 14. ~~Claude API account~~: **not needed.** The owner chose the Groq free tier for the agent, vision and speech-to-text (§2 "Groq").
 15. ~~Speech-to-text~~: **approved.** Groq Whisper large-v3. `GROQ_API_KEY` goes only in a git-ignored `.env` and in Vercel environment variables.
 16. **Docker Compose** for local runs (required by the brief). Production stays on Vercel.

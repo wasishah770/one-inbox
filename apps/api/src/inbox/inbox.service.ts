@@ -8,13 +8,18 @@ import {
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import {
+  DEPARTMENT_CODES,
   RECORD_PAYLOAD_SCHEMAS,
+  recordReference,
   UPLOAD_LIMITS,
   type CreateMessage,
+  type Department,
+  type InboxOverview,
   type ListMessages,
   type MessageDetail,
   type MessagePage,
   type MessageReceipt,
+  type StaffView,
 } from '@one-inbox/shared';
 import { z } from 'zod';
 import { PrismaService } from '../database/prisma.service.js';
@@ -44,7 +49,11 @@ export class InboxService {
   ) {}
 
   /** Stores a message and its files, and queues it for the agent in the same transaction. */
-  async receive(message: CreateMessage, uploads: readonly Buffer[]): Promise<MessageReceipt> {
+  async receive(
+    staff: StaffView,
+    message: CreateMessage,
+    uploads: readonly Buffer[],
+  ): Promise<MessageReceipt> {
     const files = checkFiles(uploads);
     if (message.body === undefined && files.length === 0) {
       throw new BadRequestException('Send a text, a voice note or an image');
@@ -82,7 +91,8 @@ export class InboxService {
         await enqueue(tx, row.id);
         await tx.auditLog.create({
           data: {
-            actorType: 'SYSTEM',
+            actorType: 'STAFF',
+            actorId: staff.id,
             action: 'message.received',
             entityType: 'message',
             entityId: row.id,
@@ -105,6 +115,21 @@ export class InboxService {
     }
   }
 
+  async overview(): Promise<InboxOverview> {
+    const rows = await this.prisma.draft.groupBy({
+      by: ['department'],
+      where: { status: { in: ['PENDING_REVIEW', 'NEEDS_INFO'] } },
+      _count: true,
+    });
+    const waiting = Object.fromEntries(
+      DEPARTMENT_CODES.map((code) => [
+        code,
+        rows.find(({ department }) => department === code)?._count ?? 0,
+      ]),
+    ) as Record<Department, number>;
+    return { waiting };
+  }
+
   async list({ status, department, limit, cursor }: ListMessages): Promise<MessagePage> {
     const rows = await this.prisma.message.findMany({
       where: {
@@ -125,11 +150,9 @@ export class InboxService {
       channel: row.channel,
       senderName: row.senderName,
       senderPhone: row.senderPhone,
-      preview: (
-        row.body ??
-        row.attachments.find((item) => item.extractedText)?.extractedText ??
-        ''
-      ).slice(0, PREVIEW_LENGTH),
+      preview: shorten(
+        row.body ?? row.attachments.find((item) => item.extractedText)?.extractedText ?? '',
+      ),
       receivedAt: row.receivedAt.toISOString(),
       status: row.status,
       attachmentCount: row.attachments.length,
@@ -143,7 +166,7 @@ export class InboxService {
       where: { id },
       include: {
         attachments: { orderBy: { createdAt: 'asc' } },
-        drafts: { orderBy: { id: 'asc' } },
+        drafts: { orderBy: { id: 'asc' }, include: { reviewedBy: true, record: true } },
         agentRuns: { orderBy: { startedAt: 'desc' }, take: 1 },
       },
     });
@@ -154,6 +177,7 @@ export class InboxService {
       senderName: row.senderName,
       senderPhone: row.senderPhone,
       senderEmail: row.senderEmail,
+      queued: (await countOpenJobs(this.prisma, id)) > 0,
       body: row.body,
       receivedAt: row.receivedAt.toISOString(),
       status: row.status,
@@ -176,6 +200,12 @@ export class InboxService {
         warnings: draft.warnings,
         status: draft.status,
         version: draft.version,
+        reviewedBy: draft.reviewedBy?.fullName ?? null,
+        reviewNote: draft.reviewNote,
+        recordReference:
+          draft.record === null
+            ? null
+            : recordReference(draft.record.department, draft.record.serial),
       })),
       lookups: TraceSchema.parse(row.agentRuns[0]?.trace ?? []),
     };
@@ -189,13 +219,8 @@ export class InboxService {
         SELECT status::text AS status FROM messages WHERE id = ${id}::uuid FOR UPDATE`;
       const status = rows[0]?.status;
       if (status === undefined) throw new NotFoundException('Message not found');
-      const queued = await tx.job.count({
-        where: {
-          status: { in: ['PENDING', 'RUNNING'] },
-          payload: { path: ['messageId'], equals: id },
-        },
-      });
-      if (queued > 0) throw new ConflictException('This message is already waiting');
+      if ((await countOpenJobs(tx, id)) > 0)
+        throw new ConflictException('This message is already waiting');
       if (status !== 'RECEIVED' && status !== 'FAILED') {
         throw new ConflictException('This message was already processed');
       }
@@ -222,6 +247,19 @@ export class InboxService {
     });
     return row === null ? null : { id: row.id, status: row.status, duplicate: true };
   }
+}
+
+function shorten(text: string): string {
+  return text.length <= PREVIEW_LENGTH ? text : `${text.slice(0, PREVIEW_LENGTH).trimEnd()}…`;
+}
+
+function countOpenJobs(db: Prisma.TransactionClient, messageId: string): Promise<number> {
+  return db.job.count({
+    where: {
+      status: { in: ['PENDING', 'RUNNING'] },
+      payload: { path: ['messageId'], equals: messageId },
+    },
+  });
 }
 
 async function enqueue(tx: Prisma.TransactionClient, messageId: string): Promise<void> {
