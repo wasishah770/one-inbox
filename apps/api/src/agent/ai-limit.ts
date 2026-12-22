@@ -11,10 +11,25 @@ export class AiLimitError extends Error {
   override readonly name = 'AiLimitError';
 }
 
+/**
+ * The parts of an HTTP response used here. Vercel checks this code with settings of its own, in
+ * which the types Response and Headers are empty.
+ */
+interface ReadableHeaders {
+  get(name: string): string | null;
+}
+interface HttpResponse {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly statusText: string;
+  readonly headers: ReadableHeaders & ConstructorParameters<typeof Headers>[0];
+  readonly body: ConstructorParameters<typeof Response>[0];
+}
+
 /** Tells a used-up allowance apart from a short pause between requests, which is retried. */
 export function asLimitError(error: unknown): AiLimitError | null {
   if (!(error instanceof APIError) || error.status !== 429) return null;
-  const headers = error.headers as Headers | undefined;
+  const headers = error.headers as unknown as ReadableHeaders | undefined;
   const isLong = asksForLongWait(headers) || /per (day|hour)/i.test(error.message);
   return isLong ? new AiLimitError(error.message, { cause: error }) : null;
 }
@@ -26,14 +41,14 @@ export function asLimitError(error: unknown): AiLimitError | null {
 export function withoutLongWaits(request: typeof fetch): typeof fetch {
   return async (input, init) => {
     const response = await request(input, init);
-    if (response.ok || !asksForLongWait(response.headers)) return response;
-    const { status, statusText } = response;
-    const headers = new Headers(response.headers);
-    headers.set('x-should-retry', 'false');
-    return new Response(response.body, { status, statusText, headers });
+    const { ok, status, statusText, headers, body } = response as unknown as HttpResponse;
+    if (ok || !asksForLongWait(headers)) return response;
+    const changed = new Headers(headers);
+    changed.set('x-should-retry', 'false');
+    return new Response(body, { status, statusText, headers: changed });
   };
 }
 
-function asksForLongWait(headers: Headers | undefined): boolean {
+function asksForLongWait(headers: ReadableHeaders | undefined): boolean {
   return Number(headers?.get('retry-after') ?? 0) > SHORT_WAIT_SECONDS;
 }
