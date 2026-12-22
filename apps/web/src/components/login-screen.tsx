@@ -142,7 +142,7 @@ export function LoginScreen({ demo }: { demo: Demo | null }) {
           <p className="mt-6">
             Not staff?{' '}
             <Link href="/send" className="text-link font-medium">
-              Send us a message
+              Chat with our office
             </Link>
           </p>
           <details className="mt-2">

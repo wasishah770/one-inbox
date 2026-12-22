@@ -353,12 +353,12 @@ This adds no new services, keeps jobs consistent with the data they belong to, a
 
 ### Sender page
 
-Real WhatsApp needs a Meta business account and a phone number, so the demo has its own page for senders at `/send`. It uses the same intake, job queue and agent as every other message. A WhatsApp webhook would later call the same services.
+Real WhatsApp needs a Meta business account and a phone number, so the demo has its own chat for senders at `/send`. It asks for a name and a mobile number first, because WhatsApp would supply both. It uses the same intake, job queue and agent as every other message. A WhatsApp webhook would later call the same services.
 
 - **Identity:** a random token in an HttpOnly cookie, separate from the staff login. The database holds only its hash. The name and phone number are what the sender typed, not verified.
 - **What a sender sees:** their own messages and files, fixed questions, and the numbers of approved records. The agent words its own questions and may name owners it looked up, so its wording is never shown there.
 - **Limits:** 20 messages a day for one conversation and 60 for all together, because anyone can open the page and the AI allowance is small. When the total is reached, the page is closed until the next day while staff can still add messages. A public launch would also need a limit per visitor, for example in the Vercel firewall.
-- **Answers are text only.** Voice notes and photos can start a message.
+- **Answers can be text, voice notes or photos.** A file stays linked to the answer it came with (`attachments.reply_id`). When the AI cannot read it, the message goes to staff with the original file.
 
 ### 5.7 Environments, secrets, regions
 

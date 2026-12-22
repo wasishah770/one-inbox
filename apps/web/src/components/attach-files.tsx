@@ -19,9 +19,9 @@ export function AttachFiles({
 
   return (
     <>
-      <div className="mt-3 flex flex-wrap items-center gap-3 sm:gap-4">
+      <div className="mt-3 flex flex-wrap items-center gap-4">
         <VoiceRecorder onRecorded={(file) => void add([file])} />
-        <label className="block-button cursor-pointer max-sm:px-3 focus-within:outline-3 focus-within:outline-offset-2">
+        <label className="block-button cursor-pointer focus-within:outline-3 focus-within:outline-offset-2">
           Add photo or audio
           <input
             type="file"

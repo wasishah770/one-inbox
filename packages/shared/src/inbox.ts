@@ -124,6 +124,8 @@ export interface AttachmentView {
   /** Transcript of a voice note, or the text read from an image. */
   readonly extractedText: string | null;
   readonly extractionStatus: 'PENDING' | 'SUCCEEDED' | 'FAILED';
+  /** The answer it came with, or null if it came with the message itself. */
+  readonly replyId: string | null;
 }
 
 export interface DraftView {
@@ -149,7 +151,8 @@ export interface DraftView {
 /** An answer the sender gave to our questions. */
 export interface ReplyView {
   readonly id: string;
-  readonly body: string;
+  /** Null for an answer that is only a voice note or photo. */
+  readonly body: string | null;
   /** What was asked. Empty for answers from before this was stored. */
   readonly questions: readonly string[];
   /** Null when the sender wrote it on our own page. */

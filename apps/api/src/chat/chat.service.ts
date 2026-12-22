@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -17,6 +18,7 @@ import { standardQuestions } from '../agent/draft-checks.js';
 import { auditSender } from '../audit/audit.js';
 import { createToken, hashToken } from '../auth/tokens.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { checkFiles, UploadStore } from '../files/uploads.js';
 import type { Draft, Message, Prisma } from '../generated/prisma/client.js';
 import { InboxService } from '../inbox/inbox.service.js';
 import { JobWorker } from '../jobs/job-worker.service.js';
@@ -39,21 +41,27 @@ export class ChatService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly inbox: InboxService,
+    private readonly uploads: UploadStore,
     private readonly answers: AnswersService,
     private readonly worker: JobWorker,
   ) {}
 
   async read(token: string | null): Promise<ChatView> {
     if (token === null) return { senderName: null, items: [], takesAnswer: false };
+    const files = { orderBy: { createdAt: 'asc' }, select: { id: true, kind: true } } as const;
     const newestFirst = await this.prisma.message.findMany({
       where: { chatHash: hashToken(token) },
       orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
       take: LONGEST_CHAT,
       include: {
-        attachments: { orderBy: { createdAt: 'asc' }, select: { id: true, kind: true } },
+        attachments: { ...files, where: { replyId: null } },
         drafts: { orderBy: { id: 'asc' }, include: { record: true } },
         // Not the answers that staff added after a phone call.
-        replies: { where: { addedById: null }, orderBy: { createdAt: 'asc' } },
+        replies: {
+          where: { addedById: null },
+          orderBy: { createdAt: 'asc' },
+          include: { attachments: files },
+        },
         agentRuns: {
           where: { status: 'RUNNING', startedAt: { gt: new Date(Date.now() - LONGEST_RUN_MS) } },
           select: { id: true },
@@ -78,10 +86,12 @@ export class ChatService {
         body: row.body,
         sentAt: row.receivedAt.toISOString(),
         files: row.attachments,
-        answers: row.replies.map(({ id, questions: asked, body }) => ({
-          id,
-          questions: asked,
-          body,
+        answers: row.replies.map((reply) => ({
+          id: reply.id,
+          questions: reply.questions,
+          body: reply.body,
+          sentAt: reply.createdAt.toISOString(),
+          files: reply.attachments,
         })),
         state,
         questions: state === 'ASKING' ? questions : [],
@@ -114,8 +124,8 @@ export class ChatService {
           });
     // A token we do not know is never used, so nobody can choose the token of someone else.
     const known = token === null || last === null ? null : { token, last };
-    if (known === null && senderName === undefined) {
-      throw new BadRequestException('Please tell us your name');
+    if (known === null && (senderName === undefined || senderPhone === undefined)) {
+      throw new BadRequestException('Please tell us your name and mobile number');
     }
     const current = known?.token ?? createToken();
     const chatHash = hashToken(current);
@@ -142,31 +152,45 @@ export class ChatService {
     return this.inbox.readFile(id, { chatHash: hashToken(token) });
   }
 
-  /** Returns false if the message has no open question, so that the text is a new message. */
+  /** Returns false if the message has no open question, so that this is a new message. */
   private async answer(
     { id: messageId }: Message,
     body: string | undefined,
     uploads: readonly Buffer[],
   ): Promise<boolean> {
-    const drafts = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM messages WHERE id = ${messageId}::uuid FOR UPDATE`;
-      const open = await tx.draft.findMany({
-        where: { messageId, status: 'NEEDS_INFO' },
-        orderBy: { id: 'asc' },
-      });
-      const questions = questionsFor(open);
-      if (questions.length === 0) return [];
-      if (body === undefined || uploads.length > 0) {
-        throw new BadRequestException('Please answer the question in writing first');
-      }
-      await tx.messageReply.create({ data: { messageId, body, questions } });
-      await auditSender(tx, 'chat.answered', { type: 'message', id: messageId });
-      return open;
-    });
-    const [first, ...others] = drafts;
-    if (first === undefined) return false;
+    const open = { messageId, status: 'NEEDS_INFO' } as const;
+    if ((await this.prisma.draft.count({ where: open })) === 0) return false;
+
+    const known = await this.prisma.attachment.findMany({ where: { messageId } });
+    const files = checkFiles(uploads).filter(
+      ({ sha256 }) => !known.some((file) => file.sha256 === sha256),
+    );
+    if (body === undefined && files.length === 0) {
+      throw new BadRequestException(
+        uploads.length > 0 ? 'We already have this file' : 'Please write or record your answer',
+      );
+    }
+    const [first, ...others] = await this.uploads.store(files, (attachments) =>
+      this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM messages WHERE id = ${messageId}::uuid FOR UPDATE`;
+        const drafts = await tx.draft.findMany({ where: open, orderBy: { id: 'asc' } });
+        if (drafts.length === 0) {
+          throw new ConflictException('Our office has just finished this. Please send it again.');
+        }
+        await tx.messageReply.create({
+          data: {
+            message: { connect: { id: messageId } },
+            body: body ?? null,
+            questions: questionsFor(drafts),
+            attachments: { create: attachments.map((file) => ({ ...file, messageId })) },
+          },
+        });
+        await auditSender(tx, 'chat.answered', { type: 'message', id: messageId });
+        return drafts;
+      }),
+    );
     // Whatever comes out, the answer is stored and staff see it.
-    await this.answers.fillIn([first, ...others], { mayChangeType: true });
+    if (first !== undefined) await this.answers.fillIn([first, ...others], { mayChangeType: true });
     return true;
   }
 

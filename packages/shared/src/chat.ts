@@ -8,7 +8,7 @@ export const CHAT_TEXT_LENGTH = 2_000;
 
 /** Fields sent with POST /v1/chat. Files travel in the same form under "files". */
 export const ChatMessageSchema = z.strictObject({
-  /** Needed with the first message only. */
+  /** Name and number are needed with the first message only. */
   senderName: optionalText(120),
   senderPhone: optionalPhone,
   body: optionalText(CHAT_TEXT_LENGTH),
@@ -23,15 +23,19 @@ export type ChatMessage = z.output<typeof ChatMessageSchema>;
  */
 export type ChatState = 'READING' | 'ASKING' | 'RECEIVED' | 'CLOSED';
 
+export type ChatFile = Pick<AttachmentView, 'id' | 'kind'>;
+
 export interface ChatItem {
   readonly id: string;
   readonly body: string | null;
   readonly sentAt: string;
-  readonly files: readonly Pick<AttachmentView, 'id' | 'kind'>[];
+  readonly files: readonly ChatFile[];
   readonly answers: readonly {
     readonly id: string;
     readonly questions: readonly string[];
-    readonly body: string;
+    readonly body: string | null;
+    readonly sentAt: string;
+    readonly files: readonly ChatFile[];
   }[];
   readonly state: ChatState;
   /** What we need to know now. Empty unless the state is ASKING. */

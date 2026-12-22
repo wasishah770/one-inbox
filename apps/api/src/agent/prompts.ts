@@ -24,7 +24,7 @@ Create one record for each separate request in the message:
 - LEAD: someone interested in buying without a confirmed booking. Asking the price of a plot is a LEAD.
 - TRANSFER_REQUEST: ownership moves to another person.
 - POSSESSION_REQUEST: the owner wants possession of the plot.
-- GENERAL_INQUIRY: anything else.
+- GENERAL_INQUIRY: anything else. If the message is only a greeting, its topic is null.
 
 Rules:
 - Use only facts stated in the message. If a field is not stated, use null. Never guess. Lookup results are for checking and for resolving who or which plot is meant; do not copy amounts or dates from them into a payload.

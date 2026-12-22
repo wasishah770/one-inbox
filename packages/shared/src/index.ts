@@ -49,6 +49,7 @@ export {
 export {
   CHAT_TEXT_LENGTH,
   ChatMessageSchema,
+  type ChatFile,
   type ChatItem,
   type ChatMessage,
   type ChatState,

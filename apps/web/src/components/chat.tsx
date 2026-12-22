@@ -1,35 +1,38 @@
 'use client';
 
-import {
-  CHAT_TEXT_LENGTH,
-  normalizePkPhone,
-  type ChatItem,
-  type ChatView,
-} from '@one-inbox/shared';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import type { ChatView } from '@one-inbox/shared';
+import { useEffect, useRef, useState } from 'react';
 import { messageOf, send } from '@/lib/send';
-import { AttachFiles, problemWithFiles } from './attach-files';
-import { Problem } from './problem';
+import { ChatComposer } from './chat-composer';
+import { ChatStart, type Person } from './chat-start';
+import { ChatThread, OfficeMark, type Outgoing } from './chat-thread';
 
 const READING_MS = 2_500;
 const WAITING_MS = 15_000;
+const EMPTY: ChatView = { senderName: null, items: [], takesAnswer: false };
 
-/** The conversation of a sender with the office. */
+const EXAMPLES = [
+  'Late fee kyun lagi hai? Maine 5 Dec ko installment jama karwa di thi.',
+  'Hamari gali ki street light 1 hafte se band hai.',
+  '5 marla plot chahiye, budget 40 lakh.',
+] as const;
+
+/** The messenger of a sender: first who they are, then one conversation with the office. */
 export function Chat({ start }: { start: ChatView }) {
   const [view, setView] = useState(start);
+  const [person, setPerson] = useState<Person | null>(null);
   const [text, setText] = useState('');
   const [files, setFiles] = useState<readonly File[]>([]);
-  /** What is on its way, shown at once so that nobody sends it twice. */
-  const [sending, setSending] = useState<string | null>(null);
+  /** What is on its way, shown at once like in any messenger. */
+  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const form = useRef<HTMLFormElement>(null);
-  const end = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
 
   const { items, takesAnswer } = view;
   const started = items.length > 0;
   const last = items.at(-1);
   const reading = last?.state === 'READING';
-  const every = !started || sending !== null ? null : reading ? READING_MS : WAITING_MS;
+  const every = !started || outgoing !== null ? null : reading ? READING_MS : WAITING_MS;
 
   useEffect(() => {
     if (every === null) return;
@@ -51,257 +54,115 @@ export function Chat({ start }: { start: ChatView }) {
     };
   }, [every]);
 
-  const length = `${items.length} ${last?.answers.length} ${last?.state} ${sending}`;
+  // Follows the conversation, but only when something was added to it.
+  const position = [items.length, last?.answers.length, last?.state, outgoing !== null].join();
   useEffect(() => {
-    if (started || sending !== null) end.current?.scrollIntoView({ block: 'end' });
-  }, [length, started, sending]);
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+  }, [position]);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (sending !== null || reading) return;
-    const data = new FormData(event.currentTarget);
-    if (!started) {
-      if (String(data.get('senderName')).trim() === '')
-        return setError('Please tell us your name.');
-      const phone = String(data.get('senderPhone')).trim();
-      if (phone !== '' && normalizePkPhone(phone) === null) {
-        return setError('That phone number is not complete. Example: 0321-4455667');
-      }
+  async function submit() {
+    if (outgoing !== null || reading) return;
+    const body = text.trim();
+    const form = new FormData();
+    if (body !== '') form.append('body', body);
+    for (const file of files) form.append('files', file);
+    if (!started && person !== null) {
+      form.append('senderName', person.name);
+      form.append('senderPhone', person.phone);
     }
-    if (text.trim() === '' && files.length === 0) {
-      return setError(
-        takesAnswer
-          ? 'Please write your answer.'
-          : 'Write a message, or add a voice note or a photo.',
-      );
-    }
-    const problem = problemWithFiles(files);
-    if (problem !== null) return setError(problem);
-    for (const file of files) data.append('files', file);
-
     setError(null);
-    setSending(text.trim() === '' ? 'Sending your file' : text.trim());
+    setOutgoing({ body, files });
     setText('');
+    setFiles([]);
     try {
-      setView(await send<ChatView>('POST', 'chat', data));
-      setFiles([]);
-    } catch (failure) {
+      setView(await send<ChatView>('POST', 'chat', form));
+    } catch (problem) {
+      // Nothing is lost: it goes back into the box.
       setText(text);
-      setError(messageOf(failure));
+      setFiles(files);
+      setError(messageOf(problem));
     }
-    setSending(null);
+    setOutgoing(null);
   }
 
   async function startAgain() {
     try {
       await send('POST', 'chat/leave');
-      setView({ senderName: null, items: [], takesAnswer: false });
+      setView(EMPTY);
+      setText('');
       setFiles([]);
       setError(null);
-    } catch (failure) {
-      setError(messageOf(failure));
+    } catch (problem) {
+      setError(messageOf(problem));
     }
   }
 
+  if (!started && person === null) return <ChatStart onStart={setPerson} />;
+
+  const name = view.senderName ?? person?.name ?? '';
   return (
-    <main className="mx-auto flex w-full max-w-[680px] flex-1 flex-col px-4 sm:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 pt-6 pb-4">
-        <h1 className="page-title">Send us a message</h1>
-        {started && (
-          <button
-            type="button"
-            disabled={sending !== null}
-            onClick={() => void startAgain()}
-            className="text-link min-h-11 font-medium"
-          >
-            Start a new conversation
-          </button>
-        )}
-      </div>
-      {!started && sending === null && (
-        <p className="mb-6 max-w-[56ch] text-lg">
-          Write in English or Roman Urdu, record a voice note, or send a photo of a receipt. If we
-          need another detail, we ask you here.
-        </p>
-      )}
-
-      <div
-        aria-live="polite"
-        className={`grid content-start gap-3 ${started || sending !== null ? 'flex-1 pb-6' : ''}`}
-      >
-        {items.map((item) => (
-          <Exchange key={item.id} item={item} />
-        ))}
-        {sending !== null && (
-          <>
-            <Bubble mine>{sending}</Bubble>
-            <Reading />
-          </>
-        )}
-      </div>
-
-      <form
-        ref={form}
-        onSubmit={(event) => void submit(event)}
-        className={
-          started
-            ? 'sticky bottom-0 -mx-4 border-t border-line bg-paper px-4 pt-4 pb-5 sm:-mx-6 sm:px-6'
-            : 'pb-10'
-        }
-      >
-        {!started && (
-          <div className="mb-4 grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="senderName" className="block font-semibold">
-                Your name
-              </label>
-              <input
-                id="senderName"
-                name="senderName"
-                autoComplete="name"
-                maxLength={120}
-                className="input mt-1.5"
-              />
-            </div>
-            <div>
-              <label htmlFor="senderPhone" className="block font-semibold">
-                Mobile number (optional)
-              </label>
-              <input
-                id="senderPhone"
-                name="senderPhone"
-                type="tel"
-                autoComplete="tel"
-                maxLength={30}
-                className="input mt-1.5"
-              />
-            </div>
+    <div className="flex h-dvh flex-col bg-paper">
+      <header className="border-b border-line bg-card">
+        <div className="mx-auto flex min-h-[60px] max-w-[800px] items-center gap-3 px-4 py-2">
+          <OfficeMark />
+          <div className="min-w-0 flex-1 leading-tight">
+            <h1 className="font-bold">Society office</h1>
+            <p className="truncate text-sm text-pencil">You write as {name}</p>
           </div>
-        )}
-        <label htmlFor="body" className="block font-semibold">
-          {takesAnswer ? 'Your answer' : started ? 'Another message' : 'Your message'}
-        </label>
-        <textarea
-          id="body"
-          name="body"
-          dir="auto"
-          rows={started ? 2 : 4}
-          maxLength={CHAT_TEXT_LENGTH}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            // As in other chats. On a phone, Enter starts a new line and the button sends.
-            const isSend =
-              event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing;
-            if (!isSend || !window.matchMedia('(pointer: fine)').matches) return;
-            event.preventDefault();
-            form.current?.requestSubmit();
-          }}
-          className="input mt-1.5"
-        />
-        {!takesAnswer && <AttachFiles files={files} onChange={setFiles} />}
-        <Problem text={error} />
-        <button
-          type="submit"
-          disabled={sending !== null || reading}
-          className="block-button block-button-primary mt-4 min-w-32 max-sm:w-full"
-        >
-          {sending !== null ? 'Sending' : reading ? 'Please wait' : 'Send'}
-        </button>
-      </form>
-      <div ref={end} />
-    </main>
-  );
-}
-
-/** One message, the questions and answers that belong to it, and where it stands. */
-function Exchange({ item }: { item: ChatItem }) {
-  return (
-    <>
-      {item.body !== null && <Bubble mine>{item.body}</Bubble>}
-      {item.files.map(({ id, kind }) => (
-        <Bubble key={id} mine>
-          {kind === 'VOICE' ? (
-            <audio
-              controls
-              preload="metadata"
-              src={`/api/v1/chat/files/${id}`}
-              className="w-[min(300px,68vw)]"
-            />
-          ) : (
-            // The file is private and already small, so the image optimiser is not used.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={`/api/v1/chat/files/${id}`} alt="Your photo" className="max-h-64 w-auto" />
+          {started && (
+            <button
+              type="button"
+              disabled={outgoing !== null}
+              onClick={() => void startAgain()}
+              className="text-link min-h-11 px-1 font-medium"
+            >
+              New chat
+            </button>
           )}
-        </Bubble>
-      ))}
-      {item.answers.map(({ id, questions, body }) => (
-        <div key={id} className="grid gap-3">
-          <Questions questions={questions} />
-          <Bubble mine>{body}</Bubble>
         </div>
-      ))}
-      <Outcome item={item} />
-    </>
-  );
-}
+      </header>
 
-function Outcome({ item: { state, questions, references } }: { item: ChatItem }) {
-  const confirmed = references.length > 0 && (
-    <Bubble>
-      Our office has confirmed your message. Your reference:{' '}
-      <strong className="whitespace-nowrap">{references.join(', ')}</strong>
-    </Bubble>
-  );
-  switch (state) {
-    case 'READING':
-      return <Reading />;
-    case 'ASKING':
-      return (
-        <>
-          {confirmed}
-          <Questions questions={questions} />
-        </>
-      );
-    case 'RECEIVED':
-      return (
-        <>
-          {confirmed}
-          <Bubble>Thank you, we have your message. Someone in our office checks it next.</Bubble>
-        </>
-      );
-    case 'CLOSED':
-      return confirmed || <Bubble>Our office has looked at your message. Thank you.</Bubble>;
-  }
-}
+      <div ref={scroller} className="flex-1 overflow-y-auto overscroll-contain">
+        <main className="mx-auto flex min-h-full max-w-[800px] flex-col px-4 py-6">
+          {started || outgoing !== null ? (
+            <ChatThread items={items} outgoing={outgoing} />
+          ) : (
+            <div className="m-auto w-full max-w-[560px] py-6 text-center">
+              <h2 className="text-3xl font-extrabold tracking-[-0.03em] break-words">
+                Salam {name}, how can we help?
+              </h2>
+              <p className="mt-2 text-pencil">
+                Write in English or Roman Urdu, or send a voice note or photo.
+              </p>
+              <ul className="mt-6 grid gap-2">
+                {EXAMPLES.map((example) => (
+                  <li key={example}>
+                    <button
+                      type="button"
+                      onClick={() => setText(example)}
+                      className="min-h-11 w-full rounded-[12px] border border-line bg-card px-4 py-2.5 text-left hover:border-ink"
+                    >
+                      {example}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </main>
+      </div>
 
-function Questions({ questions }: { questions: readonly string[] }) {
-  return (
-    <Bubble>
-      {questions.length > 1 && <p className="mb-1">Please tell us:</p>}
-      {questions.map((question) => (
-        <p key={question}>{question}</p>
-      ))}
-    </Bubble>
-  );
-}
-
-function Reading() {
-  return (
-    <Bubble>
-      <span className="text-pencil">Reading your message, this can take a minute…</span>
-    </Bubble>
-  );
-}
-
-function Bubble({ mine = false, children }: { mine?: boolean; children: ReactNode }) {
-  return (
-    <div
-      dir="auto"
-      className={`max-w-[85%] rounded-[8px] border px-4 py-3 break-words whitespace-pre-wrap ${mine ? 'justify-self-end border-transparent bg-marker/40' : 'justify-self-start border-line bg-card'}`}
-    >
-      <span className="sr-only">{mine ? 'You: ' : 'Office: '}</span>
-      {children}
+      <ChatComposer
+        text={text}
+        onText={setText}
+        files={files}
+        onFiles={setFiles}
+        error={error}
+        onError={setError}
+        busy={outgoing !== null || reading}
+        placeholder={takesAnswer ? 'Write your answer' : 'Write a message'}
+        onSend={() => void submit()}
+      />
     </div>
   );
 }

@@ -9,7 +9,7 @@ import type {
   MessagePage,
 } from '@one-inbox/shared';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiLimitError } from '../../src/agent/ai-limit.js';
 import { ChatModel } from '../../src/agent/chat-model.js';
 import { MediaReader } from '../../src/agent/media-reader.js';
@@ -35,6 +35,7 @@ class SilentReader extends MediaReader {
 
 const PLOT_QUESTION = 'Plot number kya hai? (Which plot is this about?)';
 const SECRET = 'Is it A-133 of Bilal Ahmed or B-117 of Zubair Ahmed?';
+const PERSON = { senderName: 'Bilal', senderPhone: '0321-4455667' };
 const OGG = Buffer.from('OggS voice note');
 
 const payment = (plotCode: string | null, questions = plotCode === null): AgentOutput => ({
@@ -71,6 +72,7 @@ let prisma: PrismaService;
 let worker: JobWorker;
 let staffCookie: string;
 const model = new ScriptedModel();
+const reader = new SilentReader();
 
 const visitor = (): Agent => request.agent(app.getHttpServer());
 const staff = () => visitor().set('Cookie', staffCookie);
@@ -84,7 +86,10 @@ const lastOf = (view: ChatView): ChatItem => {
 const start = async (body: string, ...drafts: AgentOutput[]) => {
   const sender = visitor();
   model.drafts = drafts;
-  await sender.post('/v1/chat').send({ senderName: 'Bilal', body }).expect(200);
+  await sender
+    .post('/v1/chat')
+    .send({ ...PERSON, body })
+    .expect(200);
   await worker.whenIdle();
   return sender;
 };
@@ -96,7 +101,7 @@ beforeAll(async () => {
     .overrideProvider(ChatModel)
     .useValue(model)
     .overrideProvider(MediaReader)
-    .useValue(new SilentReader())
+    .useValue(reader)
     .compile();
   app = moduleRef.createNestApplication();
   app.useLogger(false);
@@ -151,6 +156,7 @@ describe('a conversation on the sender page', () => {
       fromChat: true,
       channel: 'WEB',
       senderName: 'Bilal',
+      senderPhone: '+923214455667',
       status: 'AWAITING_REVIEW',
       replies: [{ questions: [PLOT_QUESTION], body: 'A-133', addedBy: null }],
       drafts: [{ payload: { plotCode: 'A-133' }, openQuestions: [] }],
@@ -240,11 +246,7 @@ describe('a conversation on the sender page', () => {
     const sender = visitor();
     model.drafts = [payment('A-133')];
     const view = viewOf(
-      await sender
-        .post('/v1/chat')
-        .field('senderName', 'Bilal')
-        .attach('files', OGG, 'note.ogg')
-        .expect(200),
+      await sender.post('/v1/chat').field(PERSON).attach('files', OGG, 'note.ogg').expect(200),
     );
     const file = lastOf(view).files[0];
     expect(file?.kind).toBe('VOICE');
@@ -257,6 +259,39 @@ describe('a conversation on the sender page', () => {
   });
 });
 
+describe('an answer by voice', () => {
+  it('is read, and stays with the answer instead of the message', async () => {
+    const sender = await start('Late fee kyun lagi hai?', payment(null));
+    model.drafts = [payment('A-133')];
+    const view = viewOf(await sender.post('/v1/chat').attach('files', OGG, 'note.ogg').expect(200));
+    expect(model.seen.at(-1)).toMatch(/later answer\]\\+n\[Voice note transcript\]/);
+    const item = lastOf(view);
+    expect(item).toMatchObject({
+      state: 'RECEIVED',
+      files: [],
+      answers: [{ body: null, files: [{ kind: 'VOICE' }] }],
+    });
+    const { attachments, replies, status } = await seenByStaff(item.id);
+    expect(status).toBe('AWAITING_REVIEW');
+    expect(attachments).toMatchObject([
+      { replyId: replies[0]?.id, extractedText: 'Street light band hai' },
+    ]);
+    await sender.get(`/v1/chat/files/${attachments[0]?.id ?? ''}`).expect(200);
+  });
+
+  it('is kept for staff when it cannot be read, and is not taken twice', async () => {
+    const sender = await start('Late fee kyun lagi hai?', payment(null));
+    vi.spyOn(reader, 'transcribe').mockRejectedValueOnce(new Error('Groq is unavailable'));
+    const view = viewOf(await sender.post('/v1/chat').attach('files', OGG, 'note.ogg').expect(200));
+    expect(lastOf(view)).toMatchObject({ state: 'RECEIVED', answers: [{ body: null }] });
+    await sender
+      .post('/v1/chat')
+      .attach('files', OGG, 'note.ogg')
+      .expect(400, /already have/);
+    expect((await seenByStaff(lastOf(view).id)).status).toBe('NEEDS_INFO');
+  });
+});
+
 describe('what the sender page refuses', () => {
   it('shows a stranger nothing, and ignores a made-up cookie', async () => {
     await start('Late fee kyun lagi hai?', payment(null));
@@ -264,7 +299,7 @@ describe('what the sender page refuses', () => {
     const response = await visitor()
       .post('/v1/chat')
       .set('Cookie', 'one_inbox_chat=chosen')
-      .send({ senderName: 'Eve', body: 'Salam' })
+      .send({ ...PERSON, body: 'Salam' })
       .expect(200);
     expect(response.headers['set-cookie']?.[0]).toMatch(/^one_inbox_chat=[\w-]{43};.*HttpOnly/);
   });
@@ -279,21 +314,25 @@ describe('what the sender page refuses', () => {
     await visitor()
       .post('/v1/chat')
       .send({ body: 'Salam' })
-      .expect(400, /tell us your name/);
-    await visitor().post('/v1/chat').send({ senderName: 'Bilal' }).expect(400);
+      .expect(400, /your name/);
     await visitor()
       .post('/v1/chat')
-      .send({ senderName: 'Bilal', body: 'x'.repeat(2_001) })
+      .send({ senderName: 'Bilal', body: 'Salam' })
+      .expect(400, /mobile number/);
+    await visitor().post('/v1/chat').send(PERSON).expect(400);
+    await visitor()
+      .post('/v1/chat')
+      .send({ ...PERSON, body: 'x'.repeat(2_001) })
       .expect(400);
     await visitor()
       .post('/v1/chat')
-      .send({ senderName: 'Bilal', body: 'Hi', channel: 'WHATSAPP' })
+      .send({ ...PERSON, body: 'Hi', channel: 'WHATSAPP' })
       .expect(400);
     const sender = await start('Late fee kyun lagi hai?', payment(null));
     await sender
       .post('/v1/chat')
-      .attach('files', OGG, 'note.ogg')
-      .expect(400, /in writing/);
+      .send({})
+      .expect(400, /your answer/);
   });
 
   it('stops after a day’s worth of messages, for one conversation and for all', async () => {
@@ -317,7 +356,7 @@ describe('what the sender page refuses', () => {
       .send({ body: 'one more' })
       .expect(429, /tomorrow/);
 
-    const someone = { senderName: 'Sana', body: 'Salam' };
+    const someone = { ...PERSON, body: 'Salam' };
     await visitor().post('/v1/chat').send(someone).expect(200);
     await worker.whenIdle();
     await fill('f'.repeat(64), CHAT_LIMITS.total);

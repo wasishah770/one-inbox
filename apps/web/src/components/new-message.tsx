@@ -131,9 +131,9 @@ function MessageForm({ onCancel }: { onCancel: () => void }) {
         </button>
       </div>
       <p className="mt-5 border-t border-kerb pt-4 text-pencil">
-        Senders can also write to you themselves on the{' '}
+        To try it as a sender, open the{' '}
         <a href="/send" target="_blank" className="text-link">
-          sender page
+          sender chat
         </a>
         .
       </p>

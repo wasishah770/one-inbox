@@ -53,6 +53,15 @@ export function formatTime(iso: string): string {
   });
 }
 
+/** The time of day in Pakistan, such as 14:05. */
+export function clockTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: TIME_ZONE,
+  });
+}
+
 /** The time for today's items and the date for older ones, by the calendar of Pakistan. */
 export function shortTime(iso: string, now: Date): string {
   const day = (instant: Date) => instant.toLocaleDateString('en-CA', { timeZone: TIME_ZONE });

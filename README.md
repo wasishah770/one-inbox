@@ -107,11 +107,11 @@ With **New message** you can add a text, record a voice note, or upload photos.
 
 **See both sides of a conversation**
 
-No WhatsApp, SMS or email account is connected. Instead, senders have their own page at `/send`, which needs no login:
+No WhatsApp, SMS or email account is connected. Instead, senders have their own chat at `/send`, which works like a messaging app and needs no login:
 
 1. Open `/send` in one window and the inbox in another. Both work in the same browser.
-2. Write as a resident, for example "Salam, maine 5 Dec ko installment jama karwa di thi phir bhi late fee lagi hai."
-3. The plot is missing, so the page asks "Plot number kya hai?" instead of guessing. Answer "A-133".
+2. Enter a name and a mobile number, and press **Start chat**. Then write as a resident, for example "Salam, maine 5 Dec ko installment jama karwa di thi phir bhi late fee lagi hai."
+3. The plot is missing, so the chat asks "Plot number kya hai?" instead of guessing. Answer "A-133". An answer can also be a voice note or a photo.
 4. The inbox shows the message with the question, the answer, and the completed draft. **Approve** it, and the sender sees the number of the record.
 
 The sender never sees a draft, or anything the AI looked up. An answer that does not help goes to staff; the page does not ask the same question twice.

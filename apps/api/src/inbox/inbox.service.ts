@@ -1,11 +1,8 @@
-import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
-  PayloadTooLargeException,
-  UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import {
   canReview,
@@ -16,7 +13,6 @@ import {
   RECORD_PAYLOAD_SCHEMAS,
   recordReference,
   STAGES,
-  UPLOAD_LIMITS,
   type CreateMessage,
   type Department,
   type InboxOverview,
@@ -33,7 +29,7 @@ import { auditSender, auditStaff } from '../audit/audit.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { FileStorage } from '../files/file-storage.js';
-import { detectFileType, type FileType } from '../files/file-type.js';
+import { checkFiles, UploadStore } from '../files/uploads.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { JobWorker } from '../jobs/job-worker.service.js';
 import {
@@ -59,12 +55,6 @@ interface StoredFile {
   readonly contentType: string;
 }
 
-interface CheckedFile {
-  readonly data: Buffer;
-  readonly type: FileType;
-  readonly sha256: string;
-}
-
 /** Somebody who writes on our own page. The hash stands for their conversation. */
 export interface ChatSender {
   readonly chatHash: string;
@@ -79,6 +69,7 @@ export class InboxService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: FileStorage,
+    private readonly uploads: UploadStore,
     private readonly worker: JobWorker,
   ) {}
 
@@ -98,49 +89,36 @@ export class InboxService {
     const existing = await this.findDuplicate(message);
     if (existing !== null) return existing;
 
-    const savedPaths: string[] = [];
     try {
-      const attachments: Prisma.AttachmentCreateWithoutMessageInput[] = [];
-      for (const { data, type, sha256 } of files) {
-        const storagePath = await this.storage.save(data, type.extension);
-        savedPaths.push(storagePath);
-        attachments.push({
-          kind: type.kind,
-          contentType: type.contentType,
-          sizeBytes: data.length,
-          sha256,
-          storagePath,
-        });
-      }
-      const created = await this.prisma.$transaction(async (tx) => {
-        const row = await tx.message.create({
-          data: {
-            channel: message.channel,
-            externalId: message.externalId ?? null,
-            senderName: message.senderName ?? null,
-            senderPhone: message.senderPhone ?? null,
-            senderEmail: message.senderEmail ?? null,
-            body: message.body ?? null,
-            chatHash: 'chatHash' in from ? from.chatHash : null,
-            receivedAt: new Date(),
-            attachments: { create: attachments },
-          },
-        });
-        await enqueue(tx, row.id);
-        const entity = { type: 'message', id: row.id } as const;
-        if ('chatHash' in from) {
-          await auditSender(tx, 'chat.message_sent', entity);
-        } else {
-          const data = { channel: row.channel, attachments: attachments.length };
-          await auditStaff(tx, from, 'message.received', entity, data);
-        }
-        return row;
-      });
+      const created = await this.uploads.store(files, (attachments) =>
+        this.prisma.$transaction(async (tx) => {
+          const row = await tx.message.create({
+            data: {
+              channel: message.channel,
+              externalId: message.externalId ?? null,
+              senderName: message.senderName ?? null,
+              senderPhone: message.senderPhone ?? null,
+              senderEmail: message.senderEmail ?? null,
+              body: message.body ?? null,
+              chatHash: 'chatHash' in from ? from.chatHash : null,
+              receivedAt: new Date(),
+              attachments: { create: [...attachments] },
+            },
+          });
+          await enqueue(tx, row.id);
+          const entity = { type: 'message', id: row.id } as const;
+          if ('chatHash' in from) {
+            await auditSender(tx, 'chat.message_sent', entity);
+          } else {
+            const data = { channel: row.channel, attachments: attachments.length };
+            await auditStaff(tx, from, 'message.received', entity, data);
+          }
+          return row;
+        }),
+      );
       this.worker.kick();
       return { id: created.id, status: created.status, duplicate: false };
     } catch (error) {
-      // The message was not stored, so its files must not stay behind.
-      await Promise.all(savedPaths.map((path) => this.storage.delete(path)));
       // The same message arrived twice at the same moment and the other one was stored first.
       if (isUniqueViolation(error)) {
         const stored = await this.findDuplicate(message);
@@ -274,6 +252,7 @@ export class InboxService {
         sizeBytes: item.sizeBytes,
         extractedText: item.extractedText,
         extractionStatus: item.extractionStatus,
+        replyId: item.replyId,
       })),
       drafts: row.drafts.map((draft) => ({
         id: draft.id,
@@ -401,27 +380,4 @@ function matching(staff: StaffView, q: string): Prisma.MessageWhereInput {
       { drafts: { some: { ...visibleDrafts(staff), OR: draft } } },
     ],
   };
-}
-
-function checkFiles(uploads: readonly Buffer[]): CheckedFile[] {
-  const total = uploads.reduce((sum, { length }) => sum + length, 0);
-  if (total > UPLOAD_LIMITS.maxTotalBytes) {
-    throw new PayloadTooLargeException('The files are larger than 4 MB together');
-  }
-  const files = new Map<string, CheckedFile>();
-  for (const data of uploads) {
-    const type = detectFileType(data);
-    if (type === null) {
-      throw new UnsupportedMediaTypeException(
-        'Only JPEG, PNG and WebP images and OGG, MP3, M4A, WAV and WebM audio are accepted',
-      );
-    }
-    if (type.kind === 'IMAGE' && data.length > UPLOAD_LIMITS.maxImageBytes) {
-      throw new PayloadTooLargeException('An image can be at most 2.9 MB');
-    }
-    // The same file attached twice is kept once.
-    const sha256 = createHash('sha256').update(data).digest('hex');
-    files.set(sha256, { data, type, sha256 });
-  }
-  return [...files.values()];
 }

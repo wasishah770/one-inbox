@@ -126,18 +126,24 @@ export class MessageProcessor {
     const log = new RunLog();
     const run = await this.prisma.agentRun.create({ data: { messageId, model: '' } });
     try {
+      await this.attachments.readAll(messageId);
+      const files = { orderBy: { createdAt: 'asc' } } as const;
       const message = await this.prisma.message.findUniqueOrThrow({
         where: { id: messageId },
         include: {
-          attachments: { orderBy: { createdAt: 'asc' } },
-          replies: { orderBy: { createdAt: 'asc' } },
+          attachments: { ...files, where: { replyId: null } },
+          replies: { orderBy: { createdAt: 'asc' }, include: { attachments: files } },
         },
       });
+      const latest = message.replies.at(-1);
+      if (latest === undefined || describeContent(latest) === '') {
+        throw new Error('The answer holds nothing that could be read');
+      }
       // The answers come last and are never cut off by a long message.
       const answers = message.replies
         .map(
-          ({ questions, body }) =>
-            `\n\n[We asked]\n${questions.join('\n')}\n\n[Sender's later answer]\n${body}`,
+          (reply) =>
+            `\n\n[We asked]\n${reply.questions.join('\n')}\n\n[Sender's later answer]\n${describeContent(reply)}`,
         )
         .join('')
         .slice(-MAX_ANSWERS_LENGTH);
@@ -312,7 +318,9 @@ function isEmpty(value: unknown): boolean {
 }
 
 /** The text plus everything read from the attachments, labelled by where it came from. */
-function describeContent(message: Message & { attachments: Attachment[] }): string {
+function describeContent(
+  message: Pick<Message, 'body'> & { readonly attachments: readonly Attachment[] },
+): string {
   const parts = message.attachments
     .filter((item) => item.extractedText !== null && item.extractedText !== '')
     .map((item) => {

@@ -6,6 +6,7 @@ import type {
 } from '@one-inbox/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Fragment } from 'react';
 import type { ChatWith } from '@/components/ask-sender';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { DismissButton } from '@/components/dismiss-button';
@@ -68,29 +69,38 @@ export default async function MessagePage({ params }: { params: Promise<{ id: st
               </p>
             )}
           </div>
-          {message.attachments.map((attachment) => (
-            <Attachment key={attachment.id} attachment={attachment} />
-          ))}
+          {message.attachments
+            .filter(({ replyId }) => replyId === null)
+            .map((attachment) => (
+              <Attachment key={attachment.id} attachment={attachment} />
+            ))}
           {message.replies.map((reply) => (
-            <div key={reply.id} className="sheet p-5 sm:px-7">
-              {reply.questions.length > 0 && (
-                <div className="mb-3">
-                  <h2 className="text-sm text-pencil">We asked</h2>
-                  {reply.questions.map((question) => (
-                    <p key={question} dir="auto" className="mt-1">
-                      {question}
-                    </p>
-                  ))}
-                </div>
-              )}
-              <h2 className="text-sm text-pencil">
-                Their answer, {formatTime(reply.createdAt)}
-                {reply.addedBy === null ? '' : `, added by ${reply.addedBy}`}
-              </h2>
-              <p dir="auto" className="mt-1 text-lg break-words whitespace-pre-wrap">
-                {reply.body}
-              </p>
-            </div>
+            <Fragment key={reply.id}>
+              <div className="sheet p-5 sm:px-7">
+                {reply.questions.length > 0 && (
+                  <div className="mb-3">
+                    <h2 className="text-sm text-pencil">We asked</h2>
+                    {reply.questions.map((question) => (
+                      <p key={question} dir="auto" className="mt-1">
+                        {question}
+                      </p>
+                    ))}
+                  </div>
+                )}
+                <h2 className="text-sm text-pencil">
+                  Their answer, {formatTime(reply.createdAt)}
+                  {reply.addedBy === null ? '' : `, added by ${reply.addedBy}`}
+                </h2>
+                <p dir="auto" className="mt-1 text-lg break-words whitespace-pre-wrap">
+                  {reply.body ?? 'In the file below'}
+                </p>
+              </div>
+              {message.attachments
+                .filter(({ replyId }) => replyId === reply.id)
+                .map((attachment) => (
+                  <Attachment key={attachment.id} attachment={attachment} />
+                ))}
+            </Fragment>
           ))}
           <Background message={message} />
         </section>

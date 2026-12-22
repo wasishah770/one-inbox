@@ -280,8 +280,8 @@ model Message {
 model MessageReply {
   id        String   @id @default(uuid(7)) @db.Uuid
   messageId String   @map("message_id") @db.Uuid
-  // Untrusted, like the message itself.
-  body      String   @db.VarChar(2000)
+  // Untrusted, like the message itself. Null for an answer that is only a voice note or photo.
+  body      String?  @db.VarChar(2000)
   // What was asked, in the words the sender saw.
   questions String[] @default([])
   // Null when the sender wrote it on our own page.
@@ -290,6 +290,8 @@ model MessageReply {
 
   message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
   addedBy Staff?  @relation(fields: [addedById], references: [id], onDelete: Restrict)
+
+  attachments Attachment[]
 
   @@index([messageId, createdAt])
   @@map("message_replies")
@@ -309,6 +311,8 @@ enum ExtractionStatus {
 model Attachment {
   id               String           @id @default(uuid(7)) @db.Uuid
   messageId        String           @map("message_id") @db.Uuid
+  // Set when the file came with an answer instead of with the message itself.
+  replyId          String?          @map("reply_id") @db.Uuid
   kind             AttachmentKind
   // Pathname in private object storage (Vercel Blob); never a public URL.
   storagePath      String           @map("storage_path") @db.VarChar(512)
@@ -322,9 +326,11 @@ model Attachment {
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  message Message       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  reply   MessageReply? @relation(fields: [replyId], references: [id], onDelete: Cascade)
 
   @@unique([messageId, sha256])
+  @@index([replyId])
   @@map("attachments")
 }
 
