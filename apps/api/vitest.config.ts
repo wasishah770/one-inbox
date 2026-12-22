@@ -17,6 +17,10 @@ export default defineConfig({
       DATABASE_URL_UNPOOLED: TEST_DATABASE_URL_UNPOOLED,
       // Tests never call Groq; they use a scripted model or a fake HTTP response.
       GROQ_API_KEY: 'test-key',
+      // Nor do they send emails, even where the shell has a mail account set.
+      SMTP_HOST: '',
+      SMTP_USER: '',
+      SMTP_PASS: '',
       UPLOAD_DIR: TEST_UPLOAD_DIR,
     },
     // Integration tests share one database.

@@ -14,6 +14,7 @@ describe('loadEnv', () => {
       groqApiKey: GROQ_API_KEY,
       uploadDir: expect.stringMatching(/[\\/]\.data[\\/]uploads$/) as unknown,
       mcpToken: null,
+      mail: null,
       secureCookies: false,
     });
   });
@@ -44,6 +45,49 @@ describe('loadEnv', () => {
     const short = () => loadEnv({ ...required, MCP_TOKEN: 'too-short' });
     expect(short).toThrow(/MCP_TOKEN: must have at least 32/);
     expect(short).not.toThrow(/too-short/);
+  });
+
+  describe('email', () => {
+    const smtp = {
+      SMTP_HOST: 'mail.example',
+      SMTP_USER: 'inbox@mail.example',
+      SMTP_PASS: 's3cret',
+    };
+
+    it('is off when the settings are empty', () => {
+      const empty = { SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '' };
+      expect(loadEnv({ ...required, ...empty }).mail).toBeNull();
+    });
+
+    it('has sensible defaults for the rest', () => {
+      expect(loadEnv({ ...required, ...smtp }).mail).toEqual({
+        host: 'mail.example',
+        port: 587,
+        address: 'inbox@mail.example',
+        password: 's3cret',
+        senderName: 'One Inbox',
+        webOrigin: 'http://localhost:3000',
+      });
+      const WEB_URL = 'https://inbox.example/login';
+      expect(loadEnv({ ...required, ...smtp, WEB_URL }).mail?.webOrigin).toBe(
+        'https://inbox.example',
+      );
+    });
+
+    it('names what is missing or wrong, never the values', () => {
+      const load = (change: object) => () => loadEnv({ ...required, ...smtp, ...change });
+      expect(load({ SMTP_PASS: '' })).toThrow(/SMTP_PASS: must be set to send emails/);
+      expect(load({ SMTP_HOST: '' })).toThrow(/SMTP_HOST: must be set to send emails/);
+      expect(load({ SMTP_HOST: '' })).not.toThrow(/s3cret/);
+      expect(load({ SMTP_USER: 'not-an-address' })).toThrow(/SMTP_USER: must be an email address/);
+      expect(load({ WEB_URL: 'javascript:alert(1)' })).toThrow(/WEB_URL: must be a web address/);
+    });
+
+    it('needs the web address in production, so links do not point at localhost', () => {
+      const production = { ...required, ...smtp, NODE_ENV: 'production' };
+      expect(() => loadEnv(production)).toThrow(/WEB_URL: must be set to send emails/);
+      expect(() => loadEnv({ ...production, WEB_URL: 'https://inbox.example' })).not.toThrow();
+    });
   });
 
   it('rejects a non-Postgres DATABASE_URL without revealing its value', () => {

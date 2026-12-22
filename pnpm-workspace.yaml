@@ -52,6 +52,8 @@ catalog:
   '@types/pg': 8.23.1
   # AI (Groq free tier: agent, vision, speech-to-text)
   groq-sdk: 1.6.0
+  # Email (account links)
+  nodemailer: 10.6.8
   # MCP server (the client is used by its tests)
   '@modelcontextprotocol/server': 2.6.0
   '@modelcontextprotocol/client': 2.6.0

@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { PrismaService } from '../../src/database/prisma.service.js';
+import { Mailer, type PasswordLinkMail } from '../../src/mail/mailer.js';
 import { seedSampleData, sessionCookie } from '../sessions.js';
 
 type App = Parameters<typeof request>[0];
@@ -14,6 +15,18 @@ type App = Parameters<typeof request>[0];
 const EMAIL = 'new.person@staff.example';
 const PASSWORD = 'a long enough password';
 
+/** Stands in for the mail account: keeps the emails instead of sending them. */
+class TestMailer extends Mailer {
+  result: PasswordLink['delivery'] = 'SENT';
+  readonly mails: PasswordLinkMail[] = [];
+
+  sendPasswordLink(mail: PasswordLinkMail) {
+    this.mails.push(mail);
+    return Promise.resolve(this.result);
+  }
+}
+
+const mailer = new TestMailer();
 let app: INestApplication<App>;
 let prisma: PrismaService;
 let admin: string;
@@ -21,7 +34,10 @@ let reviewer: string;
 
 beforeAll(async () => {
   await seedSampleData();
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(Mailer)
+    .useValue(mailer)
+    .compile();
   app = moduleRef.createNestApplication();
   configureApp(app);
   await app.init();
@@ -31,6 +47,8 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
+  mailer.result = 'SENT';
+  mailer.mails.length = 0;
   await prisma.staff.deleteMany({ where: { email: EMAIL } });
 });
 afterAll(async () => {
@@ -100,6 +118,51 @@ describe('a new colleague', () => {
     await add();
     await post(admin, 'staff', { ...person, email: EMAIL.toUpperCase() }).expect(409);
     await post(admin, 'staff', { ...person, email: 'not-an-email' }).expect(400);
+  });
+});
+
+describe('the email with the link', () => {
+  const audited = async (entityId: string) => {
+    const entries = await prisma.auditLog.findMany({
+      where: { entityId },
+      orderBy: { occurredAt: 'asc' },
+    });
+    expect(JSON.stringify(entries)).not.toMatch(/token|#/);
+    return entries.map(({ action }) => action);
+  };
+
+  it('goes to a new colleague, and to someone who forgot their password', async () => {
+    const link = await add();
+    expect(link).toMatchObject({ email: EMAIL, delivery: 'SENT' });
+    const to = { name: 'New Person', address: EMAIL };
+    expect(mailer.mails).toEqual([
+      { to, isNewAccount: true, token: link.token, expiresAt: link.expiresAt },
+    ]);
+    await setPassword(link).expect(200);
+
+    const second = (await post(admin, `staff/${link.staffId}/link`).expect(201))
+      .body as PasswordLink;
+    expect(mailer.mails[1]).toMatchObject({ to, isNewAccount: false, token: second.token });
+    await setPassword(second, 'a different password').expect(200);
+    expect(await audited(link.staffId)).toEqual(
+      expect.arrayContaining(['staff.added', 'staff.link_emailed', 'staff.link_created']),
+    );
+  });
+
+  it('may fail: the account exists and the admin still has a working link', async () => {
+    mailer.result = 'FAILED';
+    const link = await add();
+    expect(link.delivery).toBe('FAILED');
+    expect(await audited(link.staffId)).toContain('staff.link_email_failed');
+    await setPassword(link).expect(200);
+  });
+
+  it('is not sent when nothing was saved', async () => {
+    await add();
+    await post(admin, 'staff', person).expect(409);
+    await post(reviewer, 'staff', { ...person, email: 'other@staff.example' }).expect(403);
+    await post(admin, 'staff/00000000-0000-4000-8000-000000000000/link').expect(404);
+    expect(mailer.mails).toHaveLength(1);
   });
 });
 

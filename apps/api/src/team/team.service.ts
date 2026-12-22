@@ -5,16 +5,20 @@ import { createToken, hashToken } from '../auth/tokens.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma, Staff } from '../generated/prisma/client.js';
+import { Mailer } from '../mail/mailer.js';
 
 const LINK_LIFETIME_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
- * Staff accounts, managed by admins. An admin never sees or chooses anyone's password: they pass
- * on a link that works once, and the person sets their own.
+ * Staff accounts, managed by admins. An admin never sees or chooses anyone's password: the person
+ * gets a link that works once, and sets their own.
  */
 @Injectable()
 export class TeamService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mailer: Mailer,
+  ) {}
 
   async list(): Promise<TeamMember[]> {
     const staff = await this.prisma.staff.findMany({
@@ -25,13 +29,15 @@ export class TeamService {
 
   async add(admin: StaffView, { fullName, email, department }: AddStaff): Promise<PasswordLink> {
     const link = newLink();
+    let person: Staff;
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        const { id } = await tx.staff.create({
+      person = await this.prisma.$transaction(async (tx) => {
+        const added = await tx.staff.create({
           data: { fullName, email, ...access(department), ...link.stored },
         });
-        await auditStaff(tx, admin, 'staff.added', { type: 'staff', id }, { email, department });
-        return { staffId: id, token: link.token, expiresAt: link.expiresAt };
+        const entity = { type: 'staff', id: added.id } as const;
+        await auditStaff(tx, admin, 'staff.added', entity, { email, department });
+        return added;
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -39,6 +45,7 @@ export class TeamService {
       }
       throw error;
     }
+    return this.deliver(admin, person, link);
   }
 
   async update(
@@ -85,17 +92,40 @@ export class TeamService {
   /** A new link for someone who lost theirs or forgot their password. Older links stop working. */
   async createLink(admin: StaffView, id: string): Promise<PasswordLink> {
     const link = newLink();
-    await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.staff.updateMany({
+    const person = await this.prisma.$transaction(async (tx) => {
+      const [updated] = await tx.staff.updateManyAndReturn({
         where: { id, active: true },
         data: link.stored,
       });
-      if (updated.count === 0) {
+      if (updated === undefined) {
         throw new NotFoundException('This account does not exist or is switched off');
       }
       await auditStaff(tx, admin, 'staff.link_created', { type: 'staff', id });
+      return updated;
     });
-    return { staffId: id, token: link.token, expiresAt: link.expiresAt };
+    return this.deliver(admin, person, link);
+  }
+
+  /**
+   * Emails the link once it is saved. The admin gets it as well, so that a lost or failed email
+   * does not keep anybody out.
+   */
+  private async deliver(
+    admin: StaffView,
+    { id, fullName, email, passwordHash }: Staff,
+    { token, expiresAt }: NewLink,
+  ): Promise<PasswordLink> {
+    const delivery = await this.mailer.sendPasswordLink({
+      to: { name: fullName, address: email },
+      isNewAccount: passwordHash === null,
+      token,
+      expiresAt,
+    });
+    if (delivery !== 'NOT_SENT') {
+      const action = delivery === 'SENT' ? 'staff.link_emailed' : 'staff.link_email_failed';
+      await auditStaff(this.prisma, admin, action, { type: 'staff', id });
+    }
+    return { staffId: id, email, delivery, token, expiresAt };
   }
 }
 
@@ -111,6 +141,8 @@ async function lockAdmins(tx: Prisma.TransactionClient, admin: StaffView): Promi
 function access(department: AddStaff['department']) {
   return { department, role: department === null ? ('ADMIN' as const) : ('REVIEWER' as const) };
 }
+
+type NewLink = ReturnType<typeof newLink>;
 
 function newLink() {
   const token = createToken();

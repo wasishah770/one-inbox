@@ -95,13 +95,19 @@ With **New message** you can add a text, record a voice note, or upload photos.
 
 There is no public sign-up, because the inbox holds residents' data. An admin adds people:
 
-1. The admin opens **Team**, chooses **Add a person**, and gets a link.
-2. The admin sends that link to the person, for example on WhatsApp. It works once, for three days.
-3. The person opens it, chooses a password, and is logged in. The admin never sees the password.
+1. The admin opens **Team** and chooses **Add a person**.
+2. The person gets an email with a link that works once, for three days. If email is not set up or cannot be sent, the page shows the admin the link to pass on, for example on WhatsApp.
+3. The person opens the link, chooses a password, and is logged in. The admin never sees the password.
 
 Someone who forgot their password gets a new link the same way. On the **Team** page an admin can also change a person's department or switch their account off, which logs them out at once. Everyone can change their own password by clicking their name.
 
 To try this on one computer, open the link in a private window. Otherwise it logs you out of the admin account.
+
+**Email (optional)**
+
+To let the app send these links, fill in `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS` in `.env.local` with the details of a mail account, and start `pnpm dev` again. People see `SMTP_USER` as the sender. For Gmail, use `smtp.gmail.com`, port 587 and an [app password](https://myaccount.google.com/apppasswords), not your normal password.
+
+`WEB_URL` is the address that the links lead to. With `http://localhost:3000` they open only on the computer that runs the app. Sample accounts end in `.example`, which cannot receive email, so for those the page always shows the link.
 
 Sample messages:
 
@@ -152,7 +158,7 @@ curl -b cookies.txt -F "channel=WHATSAPP" -F "body=Salam, A-133 ki slip" -F "fil
 | `POST /v1/records/:id/reopen`     | Put a record that was done back to work                                   |
 | `GET /v1/staff`, `POST /v1/staff` | List and add staff (admins only)                                          |
 | `PATCH /v1/staff/:id`             | Change a name or department, or switch an account on or off (admins only) |
-| `POST /v1/staff/:id/link`         | Make a new password link (admins only)                                    |
+| `POST /v1/staff/:id/link`         | Make a new password link and email it (admins only)                       |
 | `POST /v1/auth/link`              | Whose password link this is (no login)                                    |
 | `POST /v1/auth/link/password`     | Choose a password with a link, and log in (no login)                      |
 | `POST /v1/auth/password`          | Change your own password                                                  |
@@ -233,18 +239,19 @@ Received messages are queued in the database, so none is lost if the app stops. 
 
 ## If something goes wrong
 
-| Problem                                        | Fix                                                                                                  |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `docker` is not recognized                     | Close every VS Code window and open it again. If that does not help, sign out of Windows and back in |
-| Cannot connect to the Docker daemon            | Start Docker Desktop and wait until it says it is running                                            |
-| Port 5432, 3000 or 3001 is already in use      | Stop the other program that uses it, such as another PostgreSQL                                      |
-| `Invalid environment configuration`            | The message names the variable that is missing from `.env.local`                                     |
-| `database` is `down` on the health page        | Run `pnpm db:up`                                                                                     |
-| The login says "Wrong email or password"       | Run `pnpm db:seed`; it sets the password of sample staff who have none                               |
-| An error mentions a missing table or column    | Run `pnpm db:deploy`, then start the app again                                                       |
-| The page says the server did not answer        | Check the terminal of `pnpm dev` for an error, and that the database runs                            |
-| An MCP client gets error 404                   | `MCP_TOKEN` is empty in `.env.local`, or the app was not started again after setting it              |
-| An MCP client gets error 401                   | The token in its `Authorization` header differs from `MCP_TOKEN`                                     |
-| The agent reports error 401                    | The Groq key in `.env.local` is wrong                                                                |
-| The agent reports error 429                    | The free Groq limit is used up. Wait a while and try again                                           |
-| Prisma warns about Node 26 or offers version 8 | Ignore both. Prisma works on Node 26 here, and that version 8 is a pre-release                       |
+| Problem                                        | Fix                                                                                                                                                                                 |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker` is not recognized                     | Close every VS Code window and open it again. If that does not help, sign out of Windows and back in                                                                                |
+| Cannot connect to the Docker daemon            | Start Docker Desktop and wait until it says it is running                                                                                                                           |
+| Port 5432, 3000 or 3001 is already in use      | Stop the other program that uses it, such as another PostgreSQL                                                                                                                     |
+| `Invalid environment configuration`            | The message names the variable that is missing from `.env.local`                                                                                                                    |
+| `database` is `down` on the health page        | Run `pnpm db:up`                                                                                                                                                                    |
+| The login says "Wrong email or password"       | Run `pnpm db:seed`; it sets the password of sample staff who have none                                                                                                              |
+| An error mentions a missing table or column    | Run `pnpm db:deploy`, then start the app again                                                                                                                                      |
+| The page says the server did not answer        | Check the terminal of `pnpm dev` for an error, and that the database runs                                                                                                           |
+| "The email could not be sent"                  | The terminal of `pnpm dev` shows a code. `EAUTH`: wrong `SMTP_USER` or `SMTP_PASS`. `ETIMEDOUT`, `ESOCKET` or `EDNS`: wrong `SMTP_HOST` or `SMTP_PORT`, or the network blocks email |
+| An MCP client gets error 404                   | `MCP_TOKEN` is empty in `.env.local`, or the app was not started again after setting it                                                                                             |
+| An MCP client gets error 401                   | The token in its `Authorization` header differs from `MCP_TOKEN`                                                                                                                    |
+| The agent reports error 401                    | The Groq key in `.env.local` is wrong                                                                                                                                               |
+| The agent reports error 429                    | The free Groq limit is used up. Wait a while and try again                                                                                                                          |
+| Prisma warns about Node 26 or offers version 8 | Ignore both. Prisma works on Node 26 here, and that version 8 is a pre-release                                                                                                      |

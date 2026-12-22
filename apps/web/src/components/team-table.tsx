@@ -191,7 +191,7 @@ function Person({
       <Problem text={error} />
       <div className="mt-6 flex flex-wrap items-center gap-5">
         <button type="submit" disabled={busy} className="block-button block-button-primary">
-          {busy ? 'Saving' : member === null ? 'Add and get the link' : 'Save'}
+          {busy ? 'Saving' : member === null ? 'Add this person' : 'Save'}
         </button>
         <button type="button" onClick={onDone} className="text-link min-h-11 font-medium">
           Cancel
@@ -237,26 +237,57 @@ function LinkCard({
 }) {
   // The part after # never reaches a server, so the secret does not end up in any log.
   const url = `${window.location.origin}/set-password#${link.token}`;
-  return (
-    <div className="p-5 sm:p-8">
-      <h2 id="person" className="text-3xl font-extrabold tracking-[-0.03em]">
-        Send this link to {name}
-      </h2>
-      <p className="mt-3">
-        For example on WhatsApp. Whoever opens it can choose the password for this account, so send
-        it to nobody else. It works once, until {formatTime(link.expiresAt)}.
-      </p>
+  const until = formatTime(link.expiresAt);
+  const copy = (
+    <>
       <input
         readOnly
         aria-label="Password link"
         value={url}
         onFocus={(event) => event.target.select()}
-        className="input mt-5 font-medium"
+        className="input mt-4 font-medium"
       />
       <CopyButton text={url} label="Copy the link" />
       <p className="text-sm text-pencil">
         You cannot see it again after closing this. If it gets lost, make a new one.
       </p>
+    </>
+  );
+  return (
+    <div className="p-5 sm:p-8">
+      {link.delivery === 'SENT' ? (
+        <>
+          <h2 id="person" className="text-3xl font-extrabold tracking-[-0.03em]">
+            Email sent to {name}
+          </h2>
+          <p className="mt-3">
+            It went to <span className="font-semibold break-all">{link.email}</span>, with a link to
+            choose a password. The link works once, until {until}.
+          </p>
+          <details className="mt-4">
+            <summary className="text-link min-h-11 py-2 font-medium">Did it not arrive?</summary>
+            <p className="mt-1">
+              Ask {name} to look in the spam folder. You can also send this link yourself, to nobody
+              else.
+            </p>
+            {copy}
+          </details>
+        </>
+      ) : (
+        <>
+          <h2 id="person" className="text-3xl font-extrabold tracking-[-0.03em]">
+            Send this link to {name}
+          </h2>
+          {link.delivery === 'FAILED' && (
+            <Problem text="The email could not be sent. Please send the link yourself." />
+          )}
+          <p className="mt-3">
+            For example on WhatsApp. Whoever opens it can choose the password for this account, so
+            send it to nobody else. It works once, until {until}.
+          </p>
+          {copy}
+        </>
+      )}
       <div className="mt-5">
         <button type="button" onClick={onDone} className="block-button block-button-primary">
           Finished

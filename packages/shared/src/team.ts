@@ -44,6 +44,10 @@ export interface TeamMember {
 /** Shown to the admin once. Only a hash of the token is stored. */
 export interface PasswordLink {
   readonly staffId: string;
+  /** Whose link it is. */
+  readonly email: string;
+  /** NOT_SENT: email is switched off, or this is a sample address that cannot receive any. */
+  readonly delivery: 'SENT' | 'FAILED' | 'NOT_SENT';
   readonly token: string;
   readonly expiresAt: string;
 }

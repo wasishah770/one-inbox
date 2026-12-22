@@ -143,7 +143,7 @@ export function LoginScreen({ demo }: { demo: Demo | null }) {
               No account, or forgot your password?
             </summary>
             <p className="mt-1">
-              Ask your admin. They open the Team page and send you a link, and you choose your own
+              Ask your admin. They send you a link from the Team page, and you choose your own
               password with it.
             </p>
           </details>

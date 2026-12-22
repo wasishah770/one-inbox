@@ -1,24 +1,57 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
 
-const EnvSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  // Vercel and most hosts provide PORT; API_PORT is the local-development setting.
-  PORT: z.coerce.number().int().min(1).max(65_535).optional(),
-  API_PORT: z.coerce.number().int().min(1).max(65_535).default(3001),
-  // Pooled connection. Never echoed in error messages because it contains a password.
-  DATABASE_URL: z.url({
-    protocol: /^postgres(ql)?$/,
-    error: 'must be set to a postgresql:// connection string',
-  }),
-  // Where voice notes and images are kept in local development. Relative to the repository root.
-  UPLOAD_DIR: z.string().min(1).default('.data/uploads'),
-  GROQ_API_KEY: z.string({ error: 'must be set (https://console.groq.com/keys)' }).min(1),
-  // Secret for the MCP server. Empty switches the MCP server off.
-  MCP_TOKEN: z
-    .union([z.literal(''), z.string().min(32, 'must have at least 32 characters, or be empty')])
-    .default(''),
-});
+const EnvSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    // Vercel and most hosts provide PORT; API_PORT is the local-development setting.
+    PORT: z.coerce.number().int().min(1).max(65_535).optional(),
+    API_PORT: z.coerce.number().int().min(1).max(65_535).default(3001),
+    // Pooled connection. Never echoed in error messages because it contains a password.
+    DATABASE_URL: z.url({
+      protocol: /^postgres(ql)?$/,
+      error: 'must be set to a postgresql:// connection string',
+    }),
+    // Where voice notes and images are kept in local development. Relative to the repository root.
+    UPLOAD_DIR: z.string().min(1).default('.data/uploads'),
+    GROQ_API_KEY: z.string({ error: 'must be set (https://console.groq.com/keys)' }).min(1),
+    // Secret for the MCP server. Empty switches the MCP server off.
+    MCP_TOKEN: z
+      .union([z.literal(''), z.string().min(32, 'must have at least 32 characters, or be empty')])
+      .default(''),
+    // The mail account that sends account links. Empty switches email off.
+    SMTP_HOST: z.string().default(''),
+    // 465 is encrypted from the start; every other port must switch to encryption before the login.
+    SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(587),
+    // Also the address that people see as the sender.
+    SMTP_USER: z.union([z.literal(''), z.email('must be an email address')]).default(''),
+    SMTP_PASS: z.string().default(''),
+    SMTP_NAME: z.string().min(1).default('One Inbox'),
+    // Where the web app is, for links in emails.
+    WEB_URL: z.url({ protocol: /^https?$/, error: 'must be a web address' }).optional(),
+  })
+  .superRefine((env, context) => {
+    const mail = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'] as const;
+    if (mail.every((name) => env[name] === '')) return;
+    const missing: string[] = mail.filter((name) => env[name] === '');
+    // Without this, emails from the live website would point at the reader's own computer.
+    if (env.NODE_ENV === 'production' && env.WEB_URL === undefined) missing.push('WEB_URL');
+    for (const name of missing) {
+      context.addIssue({ code: 'custom', path: [name], message: 'must be set to send emails' });
+    }
+  });
+
+/** The account that sends emails. */
+export interface MailSettings {
+  readonly host: string;
+  readonly port: number;
+  /** Logs in to the mail server, and is the sender of every email. */
+  readonly address: string;
+  readonly password: string;
+  readonly senderName: string;
+  /** Origin of the web app, such as https://inbox.example. */
+  readonly webOrigin: string;
+}
 
 export interface AppEnv {
   readonly nodeEnv: 'development' | 'test' | 'production';
@@ -28,6 +61,8 @@ export interface AppEnv {
   readonly uploadDir: string;
   /** Null when the MCP server is switched off. */
   readonly mcpToken: string | null;
+  /** Null when email is switched off. */
+  readonly mail: MailSettings | null;
   /** Cookies are sent over HTTPS only. Off in development, which runs on plain HTTP. */
   readonly secureCookies: boolean;
 }
@@ -52,6 +87,17 @@ export function loadEnv(source: NodeJS.ProcessEnv): AppEnv {
     groqApiKey: env.GROQ_API_KEY,
     uploadDir: resolve(import.meta.dirname, '../../../..', env.UPLOAD_DIR),
     mcpToken: env.MCP_TOKEN === '' ? null : env.MCP_TOKEN,
+    mail:
+      env.SMTP_HOST === ''
+        ? null
+        : {
+            host: env.SMTP_HOST,
+            port: env.SMTP_PORT,
+            address: env.SMTP_USER,
+            password: env.SMTP_PASS,
+            senderName: env.SMTP_NAME,
+            webOrigin: new URL(env.WEB_URL ?? 'http://localhost:3000').origin,
+          },
     secureCookies: env.NODE_ENV === 'production',
   };
 }
