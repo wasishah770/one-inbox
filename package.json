@@ -19,7 +19,8 @@
     "db:up": "docker compose up -d --wait db",
     "db:migrate": "pnpm --filter @one-inbox/api db:migrate",
     "db:deploy": "pnpm --filter @one-inbox/api db:deploy",
-    "db:seed": "pnpm --filter @one-inbox/shared build && pnpm --filter @one-inbox/api db:seed"
+    "db:seed": "pnpm --filter @one-inbox/shared build && pnpm --filter @one-inbox/api db:seed",
+    "agent:try": "pnpm --filter @one-inbox/shared build && pnpm --filter @one-inbox/api agent:try"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",

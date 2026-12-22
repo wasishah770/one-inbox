@@ -47,6 +47,8 @@ catalog:
   '@prisma/adapter-pg': 7.10.1
   pg: 8.23.1
   '@types/pg': 8.23.1
+  # AI (Groq free tier: agent, vision, speech-to-text)
+  groq-sdk: 1.6.0
 
 # Security overrides for exact pins inside CLI packages.
 # Remove each one when the upstream package ships the fix (see docs/technology-decisions.md §4).

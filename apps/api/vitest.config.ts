@@ -14,6 +14,10 @@ export default defineConfig({
       NODE_ENV: 'test',
       DATABASE_URL: TEST_DATABASE_URL,
       DATABASE_URL_UNPOOLED: TEST_DATABASE_URL_UNPOOLED,
+      // Tests never call Groq; they use a scripted model or a fake HTTP response.
+      GROQ_API_KEY: 'test-key',
     },
+    // Integration tests share one database.
+    fileParallelism: false,
   },
 });

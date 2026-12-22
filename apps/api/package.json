@@ -13,7 +13,8 @@
     "test": "vitest run",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "pnpm build && prisma db seed"
+    "db:seed": "pnpm build && prisma db seed",
+    "agent:try": "pnpm build && node dist/agent/try.js"
   },
   "dependencies": {
     "@nestjs/common": "catalog:",
@@ -22,6 +23,7 @@
     "@one-inbox/shared": "workspace:*",
     "@prisma/adapter-pg": "catalog:",
     "@prisma/client": "catalog:",
+    "groq-sdk": "catalog:",
     "pg": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",

@@ -10,12 +10,14 @@ const EnvSchema = z.object({
     protocol: /^postgres(ql)?$/,
     error: 'must be set to a postgresql:// connection string',
   }),
+  GROQ_API_KEY: z.string({ error: 'must be set (https://console.groq.com/keys)' }).min(1),
 });
 
 export interface AppEnv {
   readonly nodeEnv: 'development' | 'test' | 'production';
   readonly port: number;
   readonly databaseUrl: string;
+  readonly groqApiKey: string;
 }
 
 /**
@@ -35,5 +37,6 @@ export function loadEnv(source: NodeJS.ProcessEnv): AppEnv {
     nodeEnv: env.NODE_ENV,
     port: env.PORT ?? env.API_PORT,
     databaseUrl: env.DATABASE_URL,
+    groqApiKey: env.GROQ_API_KEY,
   };
 }
