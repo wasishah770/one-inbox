@@ -1,0 +1,162 @@
+import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { z } from 'zod';
+import { MessageProcessor } from '../agent/message-processor.service.js';
+import { PrismaService } from '../database/prisma.service.js';
+
+const STALE_AFTER = '15 minutes';
+const RETRY_DELAYS_MS = [30_000, 120_000];
+const DATABASE_RETRY_MS = 30_000;
+
+const PayloadSchema = z.object({ messageId: z.uuid() });
+
+interface ClaimedJob {
+  readonly id: string;
+  readonly payload: unknown;
+  readonly attempts: number;
+  readonly maxAttempts: number;
+}
+
+/**
+ * Runs queued jobs one at a time, which also suits Groq's per-minute limits. Jobs live in the
+ * database, so nothing is lost if the process stops: another run picks them up.
+ */
+@Injectable()
+export class JobWorker implements OnApplicationShutdown {
+  private readonly logger = new Logger(JobWorker.name);
+  private running: Promise<void> | undefined;
+  private requested = false;
+  private stopped = false;
+  private timer: NodeJS.Timeout | undefined;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly processor: MessageProcessor,
+  ) {}
+
+  /** Starts working through due jobs in the background. Safe to call at any time. */
+  kick(): void {
+    this.requested = true;
+    if (!this.stopped) this.running ??= this.run();
+  }
+
+  /** Resolves when no due job is left. */
+  async whenIdle(): Promise<void> {
+    while (this.running !== undefined) await this.running;
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    await this.running;
+  }
+
+  private async run(): Promise<void> {
+    // Yield first, so that `running` is assigned before this function can clear it.
+    await Promise.resolve();
+    while (this.requested && !this.stopped) {
+      this.requested = false;
+      try {
+        await this.giveUpOnAbandonedJobs();
+        while (await this.runNextJob());
+        await this.scheduleNextRun();
+      } catch (error) {
+        this.logger.error('Job run failed', error instanceof Error ? error.stack : undefined);
+        this.wakeIn(DATABASE_RETRY_MS);
+      }
+    }
+    this.running = undefined;
+  }
+
+  /** Returns false when no job is due or the app is shutting down. */
+  private async runNextJob(): Promise<boolean> {
+    if (this.stopped) return false;
+    // SKIP LOCKED lets several workers claim jobs without ever taking the same one. A job that
+    // has been running for too long belongs to a process that died, so it is claimed again.
+    const [job] = await this.prisma.$queryRaw<ClaimedJob[]>`
+      UPDATE jobs
+         SET status = 'RUNNING', attempts = attempts + 1, locked_at = now(), updated_at = now()
+       WHERE id = (
+         SELECT id FROM jobs
+          WHERE (status = 'PENDING' AND run_after <= now())
+             OR (status = 'RUNNING' AND attempts < max_attempts
+                 AND locked_at < now() - ${STALE_AFTER}::interval)
+          ORDER BY run_after
+          LIMIT 1
+          FOR UPDATE SKIP LOCKED)
+      RETURNING id, payload, attempts, max_attempts AS "maxAttempts"`;
+    if (job === undefined) return false;
+
+    const { messageId } = PayloadSchema.parse(job.payload);
+    if (job.attempts > 1) await this.releaseMessage(messageId, 'RECEIVED');
+
+    const isLastAttempt = job.attempts >= job.maxAttempts;
+    const result = await this.processor.process(messageId, { isLastAttempt });
+
+    if (result === 'failed' && !isLastAttempt) {
+      const delay = RETRY_DELAYS_MS[job.attempts - 1] ?? RETRY_DELAYS_MS.at(-1) ?? 0;
+      await this.prisma.$transaction([
+        this.prisma.job.update({
+          where: { id: job.id },
+          data: { status: 'PENDING', lockedAt: null, runAfter: new Date(Date.now() + delay) },
+        }),
+        // Not final yet, so staff should not see it as failed.
+        this.prisma.message.updateMany({
+          where: { id: messageId, status: 'FAILED' },
+          data: { status: 'RECEIVED' },
+        }),
+      ]);
+      return true;
+    }
+    const failed = result === 'failed' || result === 'unprocessable';
+    await this.prisma.job.update({
+      where: { id: job.id },
+      data: { status: failed ? 'FAILED' : 'SUCCEEDED', lockedAt: null },
+    });
+    return true;
+  }
+
+  /** Jobs whose process died during the last allowed attempt. */
+  private async giveUpOnAbandonedJobs(): Promise<void> {
+    const jobs = await this.prisma.$queryRaw<{ payload: unknown }[]>`
+      UPDATE jobs
+         SET status = 'FAILED', locked_at = NULL, updated_at = now(),
+             last_error = 'The process stopped while working on this job'
+       WHERE status = 'RUNNING' AND attempts >= max_attempts
+         AND locked_at < now() - ${STALE_AFTER}::interval
+      RETURNING payload`;
+    for (const { payload } of jobs) {
+      await this.releaseMessage(PayloadSchema.parse(payload).messageId, 'FAILED');
+    }
+  }
+
+  /** Frees a message left in PROCESSING by a process that died. */
+  private async releaseMessage(messageId: string, status: 'RECEIVED' | 'FAILED'): Promise<void> {
+    await this.prisma.$transaction([
+      this.prisma.agentRun.updateMany({
+        where: { messageId, status: 'RUNNING' },
+        data: { status: 'FAILED', error: 'The process stopped', finishedAt: new Date() },
+      }),
+      this.prisma.message.updateMany({
+        where: { id: messageId, status: 'PROCESSING' },
+        data: { status },
+      }),
+    ]);
+  }
+
+  private async scheduleNextRun(): Promise<void> {
+    const next = await this.prisma.job.findFirst({
+      where: { status: 'PENDING' },
+      orderBy: { runAfter: 'asc' },
+      select: { runAfter: true },
+    });
+    if (next !== null) this.wakeIn(Math.max(next.runAfter.getTime() - Date.now(), 0) + 500);
+  }
+
+  private wakeIn(delayMs: number): void {
+    clearTimeout(this.timer);
+    if (this.stopped) return;
+    this.timer = setTimeout(() => {
+      this.kick();
+    }, delayMs);
+  }
+}

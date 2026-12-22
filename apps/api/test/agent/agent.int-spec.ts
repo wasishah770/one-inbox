@@ -2,9 +2,8 @@
 import type { INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { AgentOutput } from '@one-inbox/shared';
-import type { ChatCompletionMessageParam } from 'groq-sdk/resources/chat/completions';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ChatModel, type DraftTurn, type LookupTurn } from '../../src/agent/chat-model.js';
+import { ChatModel } from '../../src/agent/chat-model.js';
 import { MessageProcessor, pakistanDate } from '../../src/agent/message-processor.service.js';
 import { AppModule } from '../../src/app.module.js';
 import { createPgAdapter } from '../../src/database/pg-adapter.js';
@@ -14,37 +13,7 @@ import { PrismaClient } from '../../src/generated/prisma/client.js';
 import { LookupService } from '../../src/lookup/lookup.service.js';
 import { LOOKUP_TOOLS } from '../../src/lookup/lookup.tools.js';
 import { TEST_DATABASE_URL_UNPOOLED } from '../database-urls.js';
-
-type Lookup = readonly [tool: string, args: unknown];
-
-class ScriptedModel extends ChatModel {
-  lookups: Lookup[] = [];
-  drafts: (AgentOutput | string)[] = [];
-  /** Every conversation the model was shown. */
-  readonly seen: string[] = [];
-
-  chooseLookups(messages: readonly ChatCompletionMessageParam[]): Promise<LookupTurn> {
-    this.seen.push(JSON.stringify(messages));
-    const next = this.lookups.shift();
-    return Promise.resolve({
-      toolCalls:
-        next === undefined
-          ? []
-          : [{ id: 'call', name: next[0], arguments: JSON.stringify(next[1]) }],
-      usage: { model: 'small', inputTokens: 100, outputTokens: 10 },
-    });
-  }
-
-  writeDraft(messages: readonly ChatCompletionMessageParam[]): Promise<DraftTurn> {
-    this.seen.push(JSON.stringify(messages));
-    const next = this.drafts.shift();
-    if (next === undefined) return Promise.reject(new Error('Groq is unavailable'));
-    return Promise.resolve({
-      content: typeof next === 'string' ? next : JSON.stringify(next),
-      usage: { model: 'large', inputTokens: 200, outputTokens: 20 },
-    });
-  }
-}
+import { ScriptedModel, type Lookup } from '../scripted-model.js';
 
 const dispute = (plotCode: string | null): AgentOutput => ({
   containsInstructionsToSystem: false,
@@ -212,7 +181,7 @@ describe('MessageProcessor', () => {
 
   it('fails a message without any text instead of asking the model', async () => {
     const id = await receive(null);
-    expect(await app.get(MessageProcessor).process(id)).toBe('failed');
+    expect(await app.get(MessageProcessor).process(id)).toBe('unprocessable');
     expect(model.seen).toHaveLength(0);
   });
 

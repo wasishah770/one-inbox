@@ -1,0 +1,265 @@
+import { createHash } from 'node:crypto';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  PayloadTooLargeException,
+  UnsupportedMediaTypeException,
+} from '@nestjs/common';
+import {
+  RECORD_PAYLOAD_SCHEMAS,
+  UPLOAD_LIMITS,
+  type CreateMessage,
+  type ListMessages,
+  type MessageDetail,
+  type MessagePage,
+  type MessageReceipt,
+} from '@one-inbox/shared';
+import { z } from 'zod';
+import { PrismaService } from '../database/prisma.service.js';
+import { FileStorage } from '../files/file-storage.js';
+import { detectFileType, type FileType } from '../files/file-type.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { JobWorker } from '../jobs/job-worker.service.js';
+
+const PREVIEW_LENGTH = 160;
+
+interface CheckedFile {
+  readonly data: Buffer;
+  readonly type: FileType;
+  readonly sha256: string;
+}
+
+const TraceSchema = z.array(
+  z.object({ tool: z.string(), arguments: z.unknown(), result: z.unknown() }),
+);
+
+@Injectable()
+export class InboxService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: FileStorage,
+    private readonly worker: JobWorker,
+  ) {}
+
+  /** Stores a message and its files, and queues it for the agent in the same transaction. */
+  async receive(message: CreateMessage, uploads: readonly Buffer[]): Promise<MessageReceipt> {
+    const files = checkFiles(uploads);
+    if (message.body === undefined && files.length === 0) {
+      throw new BadRequestException('Send a text, a voice note or an image');
+    }
+    const existing = await this.findDuplicate(message);
+    if (existing !== null) return existing;
+
+    const savedPaths: string[] = [];
+    try {
+      const attachments: Prisma.AttachmentCreateWithoutMessageInput[] = [];
+      for (const { data, type, sha256 } of files) {
+        const storagePath = await this.storage.save(data, type.extension);
+        savedPaths.push(storagePath);
+        attachments.push({
+          kind: type.kind,
+          contentType: type.contentType,
+          sizeBytes: data.length,
+          sha256,
+          storagePath,
+        });
+      }
+      const created = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.message.create({
+          data: {
+            channel: message.channel,
+            externalId: message.externalId ?? null,
+            senderName: message.senderName ?? null,
+            senderPhone: message.senderPhone ?? null,
+            senderEmail: message.senderEmail ?? null,
+            body: message.body ?? null,
+            receivedAt: new Date(),
+            attachments: { create: attachments },
+          },
+        });
+        await enqueue(tx, row.id);
+        await tx.auditLog.create({
+          data: {
+            actorType: 'SYSTEM',
+            action: 'message.received',
+            entityType: 'message',
+            entityId: row.id,
+            data: { channel: row.channel, attachments: attachments.length },
+          },
+        });
+        return row;
+      });
+      this.worker.kick();
+      return { id: created.id, status: created.status, duplicate: false };
+    } catch (error) {
+      // The message was not stored, so its files must not stay behind.
+      await Promise.all(savedPaths.map((path) => this.storage.delete(path)));
+      // The same message arrived twice at the same moment and the other one was stored first.
+      if (isUniqueViolation(error)) {
+        const stored = await this.findDuplicate(message);
+        if (stored !== null) return stored;
+      }
+      throw error;
+    }
+  }
+
+  async list({ status, department, limit, cursor }: ListMessages): Promise<MessagePage> {
+    const rows = await this.prisma.message.findMany({
+      where: {
+        ...(status === undefined ? {} : { status }),
+        ...(department === undefined ? {} : { drafts: { some: { department } } }),
+      },
+      orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+      // One extra row tells whether there is another page.
+      take: limit + 1,
+      ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
+      include: {
+        attachments: { select: { extractedText: true }, orderBy: { createdAt: 'asc' } },
+        drafts: { select: { department: true } },
+      },
+    });
+    const items = rows.slice(0, limit).map((row) => ({
+      id: row.id,
+      channel: row.channel,
+      senderName: row.senderName,
+      senderPhone: row.senderPhone,
+      preview: (
+        row.body ??
+        row.attachments.find((item) => item.extractedText)?.extractedText ??
+        ''
+      ).slice(0, PREVIEW_LENGTH),
+      receivedAt: row.receivedAt.toISOString(),
+      status: row.status,
+      attachmentCount: row.attachments.length,
+      departments: [...new Set(row.drafts.map((draft) => draft.department))],
+    }));
+    return { items, nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null };
+  }
+
+  async get(id: string): Promise<MessageDetail> {
+    const row = await this.prisma.message.findUnique({
+      where: { id },
+      include: {
+        attachments: { orderBy: { createdAt: 'asc' } },
+        drafts: { orderBy: { id: 'asc' } },
+        agentRuns: { orderBy: { startedAt: 'desc' }, take: 1 },
+      },
+    });
+    if (row === null) throw new NotFoundException('Message not found');
+    return {
+      id: row.id,
+      channel: row.channel,
+      senderName: row.senderName,
+      senderPhone: row.senderPhone,
+      senderEmail: row.senderEmail,
+      body: row.body,
+      receivedAt: row.receivedAt.toISOString(),
+      status: row.status,
+      departments: [...new Set(row.drafts.map((draft) => draft.department))],
+      attachments: row.attachments.map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        contentType: item.contentType,
+        sizeBytes: item.sizeBytes,
+        extractedText: item.extractedText,
+        extractionStatus: item.extractionStatus,
+      })),
+      drafts: row.drafts.map((draft) => ({
+        id: draft.id,
+        department: draft.department,
+        recordType: draft.recordType,
+        payload: RECORD_PAYLOAD_SCHEMAS[draft.recordType].parse(draft.payload),
+        summary: draft.summary,
+        openQuestions: draft.openQuestions,
+        warnings: draft.warnings,
+        status: draft.status,
+        version: draft.version,
+      })),
+      lookups: TraceSchema.parse(row.agentRuns[0]?.trace ?? []),
+    };
+  }
+
+  /** Queues a message that failed, or one that was never queued, such as sample data. */
+  async process(id: string): Promise<MessageReceipt> {
+    await this.prisma.$transaction(async (tx) => {
+      // Locks the message, so two clicks cannot queue it twice.
+      const rows = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status::text AS status FROM messages WHERE id = ${id}::uuid FOR UPDATE`;
+      const status = rows[0]?.status;
+      if (status === undefined) throw new NotFoundException('Message not found');
+      const queued = await tx.job.count({
+        where: {
+          status: { in: ['PENDING', 'RUNNING'] },
+          payload: { path: ['messageId'], equals: id },
+        },
+      });
+      if (queued > 0) throw new ConflictException('This message is already waiting');
+      if (status !== 'RECEIVED' && status !== 'FAILED') {
+        throw new ConflictException('This message was already processed');
+      }
+      await tx.message.update({ where: { id }, data: { status: 'RECEIVED' } });
+      await enqueue(tx, id);
+    });
+    this.worker.kick();
+    return { id, status: 'RECEIVED', duplicate: false };
+  }
+
+  async readAttachment(id: string): Promise<{ data: Buffer; contentType: string }> {
+    const attachment = await this.prisma.attachment.findUnique({ where: { id } });
+    if (attachment === null) throw new NotFoundException('Attachment not found');
+    return {
+      data: await this.storage.read(attachment.storagePath),
+      contentType: attachment.contentType,
+    };
+  }
+
+  private async findDuplicate(message: CreateMessage): Promise<MessageReceipt | null> {
+    if (message.externalId === undefined) return null;
+    const row = await this.prisma.message.findFirst({
+      where: { channel: message.channel, externalId: message.externalId },
+    });
+    return row === null ? null : { id: row.id, status: row.status, duplicate: true };
+  }
+}
+
+async function enqueue(tx: Prisma.TransactionClient, messageId: string): Promise<void> {
+  const earlier = await tx.job.count({
+    where: { payload: { path: ['messageId'], equals: messageId } },
+  });
+  await tx.job.create({
+    data: {
+      type: 'PROCESS_MESSAGE',
+      payload: { messageId },
+      dedupeKey: `PROCESS_MESSAGE:${messageId}:${String(earlier + 1)}`,
+    },
+  });
+}
+
+function checkFiles(uploads: readonly Buffer[]): CheckedFile[] {
+  const total = uploads.reduce((sum, { length }) => sum + length, 0);
+  if (total > UPLOAD_LIMITS.maxTotalBytes) {
+    throw new PayloadTooLargeException('The files are larger than 4 MB together');
+  }
+  const files = new Map<string, CheckedFile>();
+  for (const data of uploads) {
+    const type = detectFileType(data);
+    if (type === null) {
+      throw new UnsupportedMediaTypeException(
+        'Only JPEG, PNG and WebP images and OGG, MP3, M4A, WAV and WebM audio are accepted',
+      );
+    }
+    if (type.kind === 'IMAGE' && data.length > UPLOAD_LIMITS.maxImageBytes) {
+      throw new PayloadTooLargeException('An image can be at most 2.9 MB');
+    }
+    // The same file attached twice is kept once.
+    const sha256 = createHash('sha256').update(data).digest('hex');
+    files.set(sha256, { data, type, sha256 });
+  }
+  return [...files.values()];
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}

@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { z } from 'zod';
 
 const EnvSchema = z.object({
@@ -10,6 +11,8 @@ const EnvSchema = z.object({
     protocol: /^postgres(ql)?$/,
     error: 'must be set to a postgresql:// connection string',
   }),
+  // Where voice notes and images are kept in local development. Relative to the repository root.
+  UPLOAD_DIR: z.string().min(1).default('.data/uploads'),
   GROQ_API_KEY: z.string({ error: 'must be set (https://console.groq.com/keys)' }).min(1),
 });
 
@@ -18,6 +21,7 @@ export interface AppEnv {
   readonly port: number;
   readonly databaseUrl: string;
   readonly groqApiKey: string;
+  readonly uploadDir: string;
 }
 
 /**
@@ -38,5 +42,6 @@ export function loadEnv(source: NodeJS.ProcessEnv): AppEnv {
     port: env.PORT ?? env.API_PORT,
     databaseUrl: env.DATABASE_URL,
     groqApiKey: env.GROQ_API_KEY,
+    uploadDir: resolve(import.meta.dirname, '../../../..', env.UPLOAD_DIR),
   };
 }

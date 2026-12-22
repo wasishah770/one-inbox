@@ -34,6 +34,8 @@ describe('amountsInText', () => {
     ['1.5 crore', [15_000_000]],
     ['PKR 75,000 received', [75_000]],
     ['50k and 20 hazar', [50_000, 20_000]],
+    ['بجٹ 75 سے 80 لاکھ', [7_500_000, 8_000_000]],
+    ['۵۰ ہزار', [50_000]],
   ])('finds the amounts in %j', (input, expected) => {
     const amounts = amountsInText(input);
     for (const amount of expected) expect(amounts).toContain(amount);

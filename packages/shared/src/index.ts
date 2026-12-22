@@ -20,3 +20,20 @@ export {
   type RecordType,
 } from './records.js';
 export { amountsInText, normalizePkPhone, normalizePlotCode } from './text.js';
+export {
+  CreateMessageSchema,
+  ListMessagesSchema,
+  MESSAGE_CHANNELS,
+  MESSAGE_STATUSES,
+  UPLOAD_LIMITS,
+  type AttachmentView,
+  type CreateMessage,
+  type DraftView,
+  type ListMessages,
+  type MessageChannel,
+  type MessageDetail,
+  type MessagePage,
+  type MessageReceipt,
+  type MessageStatus,
+  type MessageSummary,
+} from './inbox.js';

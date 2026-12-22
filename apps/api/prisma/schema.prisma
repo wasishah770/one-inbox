@@ -397,7 +397,7 @@ model DepartmentRecord {
 // ---------------------------------------------------------------------------
 
 enum JobType {
-  EXTRACT_ATTACHMENT
+  // Read the attachments, then run the agent.
   PROCESS_MESSAGE
 }
 

@@ -155,6 +155,8 @@ The owner chose the **Groq free tier** for all AI features (22 Dec 2026), so the
   - gpt-oss models make **one tool call per turn** (no parallel tool calls).
   - Strict schemas require every field to be `required` and `additionalProperties: false`. Optional values are modelled as nullable.
 - **Free-plan limits (confirmed from response headers, 22 Dec 2026):** 100 requests a day and 8,000 tokens a minute **per model**. The daily limit refills gradually, one request about every 14 minutes.
+- **Voice notes (tested 22 Dec 2026):** two passes. The first detects the language and whether anyone speaks (`no_speech_prob` below 0.6), because Whisper invents words on silence. The second transcribes in English or Urdu with a short vocabulary hint, which fixed "lakh" being heard as "lock". One pass cannot do both: the hint makes silence look like speech. Forcing `language=ur` for everything garbled an English voice note. **Not yet tested with a real Urdu recording.**
+- **Images (tested 22 Dec 2026):** `qwen/qwen3.8-27b` read a printed sample deposit slip without errors, at about 1,800 input tokens. Real, handwritten slips are not tested yet. If an image stays unreadable after three attempts, staff get the drafts with a warning to open it.
 - **Two models, two quotas:** `openai/gpt-oss-20b` chooses the lookups (several small calls per message) and `openai/gpt-oss-120b` writes the final draft (normally one call per message). Each is the other's fallback when a model is rate-limited, unavailable, or returns output Groq rejects. A typical message takes 2 or 3 lookup calls and 1 draft call, so the lookup model's 100 requests are the limit: roughly 30 to 50 messages a day. Daily token limits are not shown in the headers.
 - **What code decides, not the model:** the department for each record type, whether a required field is missing, plot codes and phone formats, and all warnings (unknown or unavailable plot, price different from the list, unknown dealer, payment already posted, amount or phone number not found in the message).
 - **Prompt injection:** the agent's only tools are read-only lookups, so a message that tricks the model still cannot change a record. The message is passed as a JSON value marked untrusted, the output must match a closed schema, and suspicious messages are flagged to staff.
@@ -307,6 +309,8 @@ Neon Postgres (Vercel Marketplace)    Vercel Blob (private store per environment
 
 ### 5.3 Background processing
 
+> **Current state:** the job table, retries (3 attempts) and recovery of abandoned jobs are built, and jobs run inside the API process. `waitUntil()` and the daily cron job are added in the deployment phase.
+
 The documented GA options are `waitUntil`, Cron Jobs, and functions limited to 800 s. On that basis:
 
 1. A request that needs slow work (transcribing a voice note, AI extraction from a receipt) writes the business record **and** a `job` row in **one database transaction** (transactional outbox). Then it calls `waitUntil()` to start processing immediately.
@@ -325,6 +329,8 @@ This adds no new services, keeps jobs consistent with the data they belong to, a
 - **Plan for the demo: Free** (6 h restore window, no scheduled backups). This is acceptable because the demo holds only demo data. A production launch would need at least **Launch** (7-day restore, scheduled backups) or **Scale** (30-day restore, SLA, SOC 2).
 
 ### 5.5 Object storage: Vercel Blob
+
+> **Current state:** files go through the API, limited to 4 MB per message so that they fit Vercel's 4.5 MB request limit. Direct browser uploads are therefore not needed for the demo. Local development stores files in `.data/uploads` behind the `FileStorage` interface; the Vercel Blob version is added in the deployment phase.
 
 - **Private** stores only. Production has its own store, separate from preview/development, so previews can never read or overwrite production files.
 - Uploads go **directly from the browser** (client upload). The API authenticates the user and authorizes the path in `onBeforeGenerateToken`, restricts `allowedContentTypes` and `maximumSizeInBytes`, and records the owner in `onUploadCompleted`. Files are served through authorization-checked API routes or short-lived signed URLs, and stored under immutable random-suffix paths.

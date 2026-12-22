@@ -1,13 +1,21 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
-import type { Message, Prisma } from '../generated/prisma/client.js';
+import type { Attachment, Message, Prisma } from '../generated/prisma/client.js';
 import { LookupService } from '../lookup/lookup.service.js';
+import { AttachmentReader } from './attachment-reader.service.js';
 import { AgentService, RunLog, type AgentInput } from './agent.service.js';
 import { checkProposal, type CheckedDraft } from './draft-checks.js';
 
 const MAX_TEXT_LENGTH = 6_000;
 
-export type ProcessResult = 'processed' | 'failed' | 'skipped';
+/**
+ * - failed: worth trying again, for example because the AI service was unavailable
+ * - unprocessable: trying again cannot help
+ * - skipped: already processed, or being processed elsewhere
+ */
+export type ProcessResult = 'processed' | 'failed' | 'unprocessable' | 'skipped';
+
+class UnprocessableMessageError extends Error {}
 
 /** Runs the agent on a stored message and saves its proposals as drafts for staff to review. */
 @Injectable()
@@ -18,9 +26,17 @@ export class MessageProcessor {
     private readonly prisma: PrismaService,
     private readonly agent: AgentService,
     private readonly lookup: LookupService,
+    private readonly attachments: AttachmentReader,
   ) {}
 
-  async process(messageId: string): Promise<ProcessResult> {
+  /**
+   * On the last attempt an attachment that cannot be read no longer stops the rest of the
+   * message: staff get the drafts with a warning to look at the file themselves.
+   */
+  async process(
+    messageId: string,
+    { isLastAttempt = true }: { isLastAttempt?: boolean } = {},
+  ): Promise<ProcessResult> {
     // Claiming with a conditional update means two workers can never process the same message.
     const claimed = await this.prisma.message.updateMany({
       where: { id: messageId, status: { in: ['RECEIVED', 'FAILED'] } },
@@ -31,14 +47,18 @@ export class MessageProcessor {
     const log = new RunLog();
     const run = await this.prisma.agentRun.create({ data: { messageId, model: '' } });
     try {
+      const unreadable = await this.attachments.readAll(messageId);
+      if (unreadable > 0 && !isLastAttempt) throw new Error('An attachment could not be read');
+
       const message = await this.prisma.message.findUniqueOrThrow({
         where: { id: messageId },
         include: { attachments: { orderBy: { createdAt: 'asc' } } },
       });
-      const fullText = [message.body, ...message.attachments.map((item) => item.extractedText)]
-        .filter((part) => part !== null && part.trim() !== '')
-        .join('\n\n');
-      if (fullText === '') throw new Error('The message has no text to process');
+      const fullText = describeContent(message);
+      if (fullText === '') {
+        if (unreadable > 0) throw new Error('No attachment could be read');
+        throw new UnprocessableMessageError('The message has no text or speech to process');
+      }
 
       const input = toAgentInput(message, fullText);
       const output = await this.agent.run(input, log);
@@ -54,6 +74,9 @@ export class MessageProcessor {
         if (fullText.length > MAX_TEXT_LENGTH) {
           draft.warnings.push('The message was too long; only the first part was read.');
         }
+        if (unreadable > 0) {
+          draft.warnings.push('An attachment could not be read. Please open it and check.');
+        }
         drafts.push(draft);
       }
       await this.saveDrafts(messageId, run.id, drafts, log);
@@ -64,7 +87,7 @@ export class MessageProcessor {
         error instanceof Error ? error.stack : undefined,
       );
       await this.saveFailure(messageId, run.id, error, log);
-      return 'failed';
+      return error instanceof UnprocessableMessageError ? 'unprocessable' : 'failed';
     }
   }
 
@@ -129,6 +152,17 @@ export class MessageProcessor {
       }),
     ]);
   }
+}
+
+/** The text plus everything read from the attachments, labelled by where it came from. */
+function describeContent(message: Message & { attachments: Attachment[] }): string {
+  const parts = message.attachments
+    .filter((item) => item.extractedText !== null && item.extractedText !== '')
+    .map((item) => {
+      const source = item.kind === 'VOICE' ? 'Voice note transcript' : 'Text in attached image';
+      return `[${source}]\n${item.extractedText ?? ''}`;
+    });
+  return [message.body?.trim() ?? '', ...parts].filter((part) => part !== '').join('\n\n');
 }
 
 function toAgentInput(message: Message, text: string): AgentInput {

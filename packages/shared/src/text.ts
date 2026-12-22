@@ -32,6 +32,11 @@ const UNITS: Readonly<Record<string, number>> = {
   crore: 10_000_000,
   crores: 10_000_000,
   cr: 10_000_000,
+  // Urdu script, as speech-to-text writes it
+  ہزار: 1_000,
+  لاکھ: 100_000,
+  لک: 100_000,
+  کروڑ: 10_000_000,
 };
 const UNIT_PATTERN = Object.keys(UNITS)
   .sort((a, b) => b.length - a.length)
@@ -46,10 +51,12 @@ const NUMBER_PATTERN = String.raw`\d[\d,]*(?:\.\d+)?`;
 export function amountsInText(input: string): ReadonlySet<number> {
   const amounts = new Set<number>();
   const pattern = new RegExp(
-    String.raw`(${NUMBER_PATTERN})(?:\s*(?:se|to|-|–)\s*(${NUMBER_PATTERN}))?\s*(?:(${UNIT_PATTERN})\b)?`,
-    'gi',
+    String.raw`(${NUMBER_PATTERN})(?:\s*(?:se|to|سے|-|–)\s*(${NUMBER_PATTERN}))?\s*(?:(${UNIT_PATTERN})(?!\p{L}))?`,
+    'giu',
   );
-  for (const [, first, second, unit] of input.matchAll(pattern)) {
+  // Urdu digits (۰-۹) to Latin ones.
+  const text = input.replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0));
+  for (const [, first, second, unit] of text.matchAll(pattern)) {
     const multiplier = unit === undefined ? 1 : (UNITS[unit.toLowerCase()] ?? 1);
     for (const raw of [first, second]) {
       if (raw === undefined) continue;

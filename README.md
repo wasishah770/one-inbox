@@ -7,8 +7,8 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 | Part                                                                  | State   |
 | --------------------------------------------------------------------- | ------- |
 | PostgreSQL schema, sample data, local database in Docker              | Done    |
-| AI agent with lookup tools and checks, run from the command line      | Done    |
-| Inbox API, voice notes and images                                     | Planned |
+| AI agent with lookup tools and checks                                 | Done    |
+| Inbox API with voice notes, images and background processing          | Done    |
 | Staff review screens (the web app is a placeholder page for now)      | Planned |
 | MCP server, accuracy test set, full Docker Compose, Vercel deployment | Planned |
 
@@ -86,6 +86,26 @@ Sample messages:
 
 Each sample can be processed once. Groq's free plan allows 100 requests a day and 8,000 tokens a minute for each model, so a message can take up to a minute when several run close together.
 
+## Use the API
+
+With `pnpm dev` running, send a text, or a form with up to four files (voice notes or images, 4 MB together). On Windows PowerShell, type `curl.exe` instead of `curl`.
+
+```
+curl -F "channel=WHATSAPP" -F "body=Salam, A-133 ki slip" -F "files=@slip.jpg" http://localhost:3001/v1/messages
+```
+
+The answer contains the message `id`. The files are read and the agent runs in the background; open `http://localhost:3001/v1/messages/<id>` to see the drafts.
+
+| Request                           | What it does                                                      |
+| --------------------------------- | ----------------------------------------------------------------- |
+| `POST /v1/messages`               | Receive a message. The same `externalId` is stored only once      |
+| `GET /v1/messages`                | List messages. Filters: `status`, `department`, `limit`, `cursor` |
+| `GET /v1/messages/:id`            | One message with its files, drafts, warnings and lookups          |
+| `POST /v1/messages/:id/process`   | Process a failed message again, or a sample message               |
+| `GET /v1/attachments/:id/content` | The original voice note or image                                  |
+
+There is no login yet, so in development the API only accepts connections from your own computer. Do not deploy it before the login is added.
+
 ## Commands
 
 | Command           | What it does                                                        |
@@ -103,7 +123,8 @@ To start again with an empty database, run `docker compose down -v`, then repeat
 ## How it works
 
 ```
-message -> lookups (small Groq model, read-only tools)
+message -> voice notes and images turned into text (Whisper, Qwen)
+        -> lookups (small Groq model, read-only tools)
         -> draft records (large Groq model, fixed output format)
         -> checks in code (missing fields, unknown plots, prices, dates)
         -> saved as drafts for staff review
@@ -114,6 +135,8 @@ message -> lookups (small Groq model, read-only tools)
 - `packages/shared`: record formats and helpers used by both
 - `docker/`: setup script for the local database
 - `docs/technology-decisions.md`: versions, design decisions and their reasons
+
+Received messages are queued in the database, so none is lost if the app stops. A failed message is tried three times before it is marked as failed.
 
 ## If something goes wrong
 

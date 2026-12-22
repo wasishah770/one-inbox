@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process';
+import { rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import pg from 'pg';
 import { TEST_DATABASE_URL, TEST_DATABASE_URL_UNPOOLED } from './database-urls.js';
+import { TEST_UPLOAD_DIR } from './upload-dir.js';
 
 /** Applies migrations to the test database and empties it before the test run. */
-export default async function setup(): Promise<void> {
+export default async function setup(): Promise<() => Promise<void>> {
   // This setup deletes every row, so refuse anything that is not clearly a test database.
   for (const url of [TEST_DATABASE_URL, TEST_DATABASE_URL_UNPOOLED]) {
     const name = new URL(url).pathname.slice(1);
@@ -47,4 +49,6 @@ export default async function setup(): Promise<void> {
   } finally {
     await client.end();
   }
+
+  return () => rm(TEST_UPLOAD_DIR, { recursive: true, force: true });
 }

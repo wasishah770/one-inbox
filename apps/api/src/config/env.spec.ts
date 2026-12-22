@@ -12,6 +12,7 @@ describe('loadEnv', () => {
       port: 3001,
       databaseUrl: DATABASE_URL,
       groqApiKey: GROQ_API_KEY,
+      uploadDir: expect.stringMatching(/[\\/]\.data[\\/]uploads$/) as unknown,
     });
   });
 

@@ -1,0 +1,308 @@
+// The inbox over HTTP, through storage, the job queue and the agent, with scripted AI answers.
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type { AgentOutput, MessageDetail, MessagePage, MessageReceipt } from '@one-inbox/shared';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ChatModel } from '../../src/agent/chat-model.js';
+import { MediaReader, type MediaFile } from '../../src/agent/media-reader.js';
+import { AppModule } from '../../src/app.module.js';
+import { configureApp } from '../../src/app.setup.js';
+import { PrismaService } from '../../src/database/prisma.service.js';
+import { JobWorker } from '../../src/jobs/job-worker.service.js';
+import { ScriptedModel } from '../scripted-model.js';
+import { TEST_UPLOAD_DIR } from '../upload-dir.js';
+
+type App = Parameters<typeof request>[0];
+
+class ScriptedReader extends MediaReader {
+  /** What the next files contain; an Error means the service fails. */
+  answers: (string | Error)[] = [];
+  transcribe(file: MediaFile): Promise<string> {
+    return this.next(file);
+  }
+  readImage(file: MediaFile): Promise<string> {
+    return this.next(file);
+  }
+  private next(file: MediaFile): Promise<string> {
+    const answer = this.answers.shift() ?? new Error('Groq is unavailable');
+    if (file.data.length === 0) throw new Error('Empty file');
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+  }
+}
+
+const lead: AgentOutput = {
+  containsInstructionsToSystem: false,
+  records: [
+    {
+      recordType: 'LEAD',
+      payload: {
+        plotCode: null,
+        name: null,
+        phone: '0312-9988776',
+        sizeMarla: 5,
+        preferredBlock: null,
+        budgetMinPkr: null,
+        budgetMaxPkr: null,
+        source: null,
+        callRequested: true,
+      },
+      summary: 'Wants a 5 marla plot',
+      openQuestions: [],
+    },
+  ],
+};
+const TEXT = '5 marla plot chahiye, 0312-9988776';
+const OGG = Buffer.from('OggS voice note');
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+let app: INestApplication<App>;
+let prisma: PrismaService;
+let worker: JobWorker;
+const model = new ScriptedModel();
+const reader = new ScriptedReader();
+
+const http = () => request(app.getHttpServer());
+const send = (fields: object) => http().post('/v1/messages').send(fields);
+const receiptOf = (response: request.Response) => response.body as MessageReceipt;
+const detail = async (id: string) =>
+  (await http().get(`/v1/messages/${id}`).expect(200)).body as MessageDetail;
+const storedFiles = () => {
+  const folder = join(TEST_UPLOAD_DIR, 'messages');
+  return existsSync(folder) ? readdirSync(folder).length : 0;
+};
+/** Runs a job that is waiting for its next attempt now instead of later. */
+async function retryNow(): Promise<void> {
+  await prisma.job.updateMany({ where: { status: 'PENDING' }, data: { runAfter: new Date(0) } });
+  worker.kick();
+  await worker.whenIdle();
+}
+
+beforeAll(async () => {
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(ChatModel)
+    .useValue(model)
+    .overrideProvider(MediaReader)
+    .useValue(reader)
+    .compile();
+  app = moduleRef.createNestApplication();
+  app.useLogger(false);
+  configureApp(app);
+  await app.init();
+  prisma = app.get(PrismaService);
+  worker = app.get(JobWorker);
+});
+
+beforeEach(() => {
+  model.lookups = [];
+  model.drafts = [];
+  model.seen.length = 0;
+  reader.answers = [];
+});
+
+afterEach(async () => {
+  await worker.whenIdle();
+  const mine = { OR: [{ externalId: null }, { externalId: { startsWith: 'e2e-' } }] };
+  await prisma.job.deleteMany();
+  await prisma.draft.deleteMany({ where: { message: mine } });
+  await prisma.message.deleteMany({ where: mine });
+});
+
+afterAll(async () => {
+  await app.close();
+});
+
+describe('POST /v1/messages', () => {
+  it('stores a text message, then processes it in the background', async () => {
+    model.drafts = [lead];
+    const receipt = receiptOf(await send({ body: TEXT, senderPhone: '0312-9988776' }).expect(201));
+    expect(receipt).toMatchObject({ status: 'RECEIVED', duplicate: false });
+
+    await worker.whenIdle();
+    expect(await detail(receipt.id)).toMatchObject({
+      status: 'AWAITING_REVIEW',
+      senderPhone: '+923129988776',
+      departments: ['MARKETING_LEADS'],
+      drafts: [{ recordType: 'LEAD', status: 'PENDING_REVIEW', version: 1, warnings: [] }],
+    });
+  });
+
+  it('reads a voice note and an image and gives both to the agent', async () => {
+    reader.answers = ['Mujhe 5 marla chahiye', 'Phone: 0312-9988776'];
+    model.drafts = [lead];
+    const { id } = receiptOf(
+      await http()
+        .post('/v1/messages')
+        .field('channel', 'WHATSAPP')
+        .attach('files', OGG, { filename: 'note.ogg', contentType: 'audio/ogg' })
+        .attach('files', PNG, { filename: '../../evil.html', contentType: 'text/html' })
+        .expect(201),
+    );
+    await worker.whenIdle();
+
+    const message = await detail(id);
+    expect(message.status).toBe('AWAITING_REVIEW');
+    expect(message.attachments).toHaveLength(2);
+    const prompt = model.seen.at(-1) ?? '';
+    expect(prompt).toContain('Voice note transcript');
+    expect(prompt).toContain('Mujhe 5 marla chahiye');
+    expect(prompt).toContain('Phone: 0312-9988776');
+
+    const image = message.attachments.find(({ kind }) => kind === 'IMAGE');
+    const file = await http()
+      .get(`/v1/attachments/${image?.id ?? ''}/content`)
+      .expect(200);
+    expect(file.headers['content-type']).toBe('image/png');
+    expect(file.headers['x-content-type-options']).toBe('nosniff');
+    expect(file.body).toEqual(PNG);
+  });
+
+  it('returns the first message when the same one arrives again, even at the same time', async () => {
+    model.drafts = [lead];
+    const message = { channel: 'WHATSAPP', externalId: 'e2e-1', body: TEXT };
+    const responses = await Promise.all([send(message), send(message), send(message)]);
+    expect(responses.map(({ status }) => status).sort()).toEqual([200, 200, 201]);
+    expect(new Set(responses.map((response) => receiptOf(response).id)).size).toBe(1);
+    expect(await prisma.job.count()).toBe(1);
+  });
+
+  it.each([
+    ['nothing at all', {}, 400],
+    ['only spaces', { body: '   ' }, 400],
+    ['a field the sender must not set', { body: TEXT, status: 'COMPLETED' }, 400],
+    ['an invalid phone number', { body: TEXT, senderPhone: '123' }, 400],
+  ])('refuses %s', async (_name, fields, status) => {
+    await send(fields).expect(status);
+    expect(await prisma.job.count()).toBe(0);
+  });
+
+  it('refuses unsupported, too large and too many files, and stores none of them', async () => {
+    const before = storedFiles();
+    const upload = (...files: Buffer[]) =>
+      files.reduce(
+        (form, file, index) => form.attach('files', file, `${String(index)}.png`),
+        http().post('/v1/messages'),
+      );
+    const big = (bytes: number) => Buffer.concat([PNG, Buffer.alloc(bytes)]);
+
+    await upload(PNG, Buffer.from('<html>')).expect(415);
+    await upload(big(3.5 * 1024 * 1024)).expect(413);
+    await upload(big(2.5 * 1024 * 1024), big(2.4 * 1024 * 1024)).expect(413);
+    await upload(big(1), big(2), big(3), big(4), big(5)).expect(400);
+    expect(storedFiles()).toBe(before);
+  });
+});
+
+describe('background processing', () => {
+  it('tries again after a failure without showing it as failed, then succeeds', async () => {
+    const { id } = receiptOf(await send({ body: TEXT }).expect(201));
+    await worker.whenIdle();
+    expect((await detail(id)).status).toBe('RECEIVED');
+
+    model.drafts = [lead];
+    await retryNow();
+    expect((await detail(id)).status).toBe('AWAITING_REVIEW');
+  });
+
+  it('gives up after three attempts, and staff can start it again', async () => {
+    const { id } = receiptOf(await send({ body: TEXT }).expect(201));
+    await worker.whenIdle();
+    await retryNow();
+    await retryNow();
+    expect((await detail(id)).status).toBe('FAILED');
+    expect(await prisma.agentRun.count({ where: { messageId: id } })).toBe(3);
+
+    model.drafts = [lead];
+    await http().post(`/v1/messages/${id}/process`).expect(202);
+    await worker.whenIdle();
+    expect((await detail(id)).status).toBe('AWAITING_REVIEW');
+    await http().post(`/v1/messages/${id}/process`).expect(409);
+  });
+
+  it('uses the text when an image stays unreadable, and warns staff', async () => {
+    const { id } = receiptOf(
+      await http()
+        .post('/v1/messages')
+        .field('body', TEXT)
+        .attach('files', PNG, 'slip.png')
+        .expect(201),
+    );
+    await worker.whenIdle();
+    await retryNow();
+    expect((await detail(id)).status).toBe('RECEIVED');
+
+    model.drafts = [lead];
+    await retryNow();
+    const message = await detail(id);
+    expect(message.status).toBe('AWAITING_REVIEW');
+    expect(message.attachments[0]?.extractionStatus).toBe('FAILED');
+    expect(message.drafts[0]?.warnings).toEqual([expect.stringContaining('could not be read')]);
+  });
+
+  it('does not keep retrying a silent voice note', async () => {
+    reader.answers = [''];
+    const { id } = receiptOf(
+      await http().post('/v1/messages').attach('files', OGG, 'note.ogg').expect(201),
+    );
+    await worker.whenIdle();
+    expect((await detail(id)).status).toBe('FAILED');
+    expect(await prisma.job.count({ where: { status: 'PENDING' } })).toBe(0);
+    expect(model.seen).toHaveLength(0);
+  });
+
+  it('finishes a message whose process died halfway', async () => {
+    const message = await prisma.message.create({
+      data: { channel: 'WEB', body: TEXT, receivedAt: new Date(), status: 'PROCESSING' },
+    });
+    await prisma.job.create({
+      data: {
+        type: 'PROCESS_MESSAGE',
+        payload: { messageId: message.id },
+        dedupeKey: 'e2e-stale',
+        status: 'RUNNING',
+        attempts: 1,
+        lockedAt: new Date(Date.now() - 60 * 60 * 1000),
+      },
+    });
+    model.drafts = [lead];
+    worker.kick();
+    await worker.whenIdle();
+    expect((await detail(message.id)).status).toBe('AWAITING_REVIEW');
+  });
+});
+
+describe('GET /v1/messages', () => {
+  it('lists newest first, page by page, and filters', async () => {
+    const ids: string[] = [];
+    for (const minute of [1, 2, 3]) {
+      const { id } = await prisma.message.create({
+        data: {
+          channel: 'WEB',
+          body: `message ${String(minute)}`,
+          receivedAt: new Date(`2030-01-01T00:0${String(minute)}:00Z`),
+          status: 'FAILED',
+        },
+      });
+      ids.unshift(id);
+    }
+    const page = async (query: string) =>
+      (await http().get(`/v1/messages?${query}`).expect(200)).body as MessagePage;
+
+    const first = await page('status=FAILED&limit=2');
+    expect(first.items.map(({ id }) => id)).toEqual(ids.slice(0, 2));
+    const second = await page(`status=FAILED&limit=2&cursor=${first.nextCursor ?? ''}`);
+    expect(second).toMatchObject({ items: [{ id: ids[2] }], nextCursor: null });
+    expect((await page('status=FAILED&department=SALES')).items).toEqual([]);
+  });
+
+  it('answers clearly for bad filters and unknown or malformed IDs', async () => {
+    await http().get('/v1/messages?status=NOPE').expect(400);
+    await http().get('/v1/messages/not-an-id').expect(400);
+    const unknown = '00000000-0000-7000-8000-000000000000';
+    await http().get(`/v1/messages/${unknown}`).expect(404);
+    await http().post(`/v1/messages/${unknown}/process`).expect(404);
+    await http().get(`/v1/attachments/${unknown}/content`).expect(404);
+  });
+});
