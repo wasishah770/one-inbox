@@ -33,16 +33,11 @@ export function RecordActions({ record }: { record: RecordDetail }) {
   }
 
   if (record.status === 'CANCELLED') {
-    return (
-      <p className="mt-6 border-t-2 border-ink pt-5">
-        A cancelled record stays as it is. If it was a mistake, open the original message and add a
-        new draft.
-      </p>
-    );
+    return <p className="mt-6">Cancelled by mistake? Open the message and add a new record.</p>;
   }
   if (record.status === 'DONE') {
     return (
-      <div className="mt-6 border-t-2 border-ink pt-5 pb-1">
+      <div className="mt-6">
         <button
           type="button"
           disabled={busy}
@@ -57,7 +52,7 @@ export function RecordActions({ record }: { record: RecordDetail }) {
   }
   if (closing === null) {
     return (
-      <div className="mt-6 flex flex-wrap items-center gap-4 border-t-2 border-ink pt-5 pb-1">
+      <div className="mt-6 flex flex-wrap items-center gap-4">
         <button
           type="button"
           className="block-button block-button-primary"
@@ -70,7 +65,7 @@ export function RecordActions({ record }: { record: RecordDetail }) {
           className="text-link min-h-11 px-2 font-medium"
           onClick={() => choose('CANCELLED')}
         >
-          Cancel this record
+          Cancel it
         </button>
       </div>
     );
@@ -78,7 +73,7 @@ export function RecordActions({ record }: { record: RecordDetail }) {
   const cancelling = closing === 'CANCELLED';
   return (
     // The key gives each of the two forms its own empty note.
-    <form key={closing} onSubmit={close} className="mt-6 border-t-2 border-ink pt-5">
+    <form key={closing} onSubmit={close} className="mt-6">
       {cancelling && record.recordType === 'PLOT_BOOKING' && (
         <p className="mb-4 bg-marker px-3 py-2 font-medium">
           Plot {record.plotCode} becomes available for sale again.
@@ -96,7 +91,7 @@ export function RecordActions({ record }: { record: RecordDetail }) {
         autoFocus
       />
       <Problem text={error} />
-      <div className="mt-5 flex flex-wrap items-center gap-5 pb-1">
+      <div className="mt-5 flex flex-wrap items-center gap-5">
         <button
           type="submit"
           disabled={busy}

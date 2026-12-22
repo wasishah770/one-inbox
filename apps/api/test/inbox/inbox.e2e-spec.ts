@@ -5,7 +5,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { AgentOutput, MessageDetail, MessagePage, MessageReceipt } from '@one-inbox/shared';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatModel } from '../../src/agent/chat-model.js';
 import { MediaReader, type MediaFile } from '../../src/agent/media-reader.js';
 import { AppModule } from '../../src/app.module.js';
@@ -282,6 +282,32 @@ describe('background processing', () => {
     await worker.whenIdle();
     expect((await detail(message.id)).status).toBe('AWAITING_REVIEW');
   });
+
+  it('wakes up by itself for such a message, also when nothing new arrives', async () => {
+    const message = await prisma.message.create({
+      data: { channel: 'WEB', body: TEXT, receivedAt: new Date(), status: 'PROCESSING' },
+    });
+    await prisma.job.create({
+      data: {
+        type: 'PROCESS_MESSAGE',
+        payload: { messageId: message.id },
+        dedupeKey: 'e2e-almost-stale',
+        status: 'RUNNING',
+        attempts: 1,
+        lockedAt: new Date(Date.now() - 15 * 60 * 1000 + 1_000),
+      },
+    });
+    model.drafts = [lead];
+    worker.kick();
+    await worker.whenIdle();
+    expect((await detail(message.id)).status).toBe('PROCESSING');
+    await vi.waitFor(
+      async () => {
+        expect((await detail(message.id)).status).toBe('AWAITING_REVIEW');
+      },
+      { timeout: 4_000, interval: 200 },
+    );
+  });
 });
 
 describe('GET /v1/messages', () => {
@@ -301,11 +327,11 @@ describe('GET /v1/messages', () => {
     const page = async (query: string) =>
       (await http().get(`/v1/messages?${query}`).expect(200)).body as MessagePage;
 
-    const first = await page('stage=TO_READ&q=paged&limit=2');
+    const first = await page('stage=TO_DO&q=paged&limit=2');
     expect(first.items.map(({ id }) => id)).toEqual(ids.slice(0, 2));
-    const second = await page(`stage=TO_READ&q=paged&limit=2&cursor=${first.nextCursor ?? ''}`);
+    const second = await page(`stage=TO_DO&q=paged&limit=2&cursor=${first.nextCursor ?? ''}`);
     expect(second).toMatchObject({ items: [{ id: ids[2] }], nextCursor: null });
-    expect((await page('stage=TO_READ&department=SALES')).items).toEqual([]);
+    expect((await page('stage=TO_DO&department=SALES')).items).toEqual([]);
   });
 
   it('searches the text, the files, the sender and the drafts', async () => {

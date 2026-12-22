@@ -13,13 +13,8 @@ import { formatTime } from '@/lib/format';
 import { send } from '@/lib/send';
 import { CopyButton } from './copy-button';
 import { Problem } from './problem';
+import { Tag } from './tag';
 import { useAction } from './use-action';
-
-const STATES: Readonly<Record<TeamMember['state'], { text: string; mark: string }>> = {
-  ACTIVE: { text: 'Can log in', mark: 'bg-ink' },
-  INVITED: { text: 'No password yet', mark: 'border-2 border-ink bg-marker' },
-  OFF: { text: 'Switched off', mark: 'border-2 border-pencil' },
-};
 
 /** The accounts of all staff. Only admins get here. */
 export function TeamTable({ members, ownId }: { members: readonly TeamMember[]; ownId: string }) {
@@ -33,13 +28,8 @@ export function TeamTable({ members, ownId }: { members: readonly TeamMember[]; 
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4 pt-4">
-        <div>
-          <h1 className="text-[2.1rem] leading-tight font-extrabold tracking-[-0.035em]">Team</h1>
-          <p className="max-w-[64ch] text-pencil">
-            Add a person and send them their link. They choose their own password with it.
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-6 pt-4">
+        <h1 className="page-title">Team</h1>
         <button
           type="button"
           className="block-button block-button-primary"
@@ -49,64 +39,35 @@ export function TeamTable({ members, ownId }: { members: readonly TeamMember[]; 
         </button>
       </div>
 
-      <div className="mt-6 bg-card shadow-card">
-        <table className="ledger">
-          <thead>
-            <tr>
-              <th scope="col">Person</th>
-              <th scope="col">Works with</th>
-              <th scope="col" className="w-[190px]">
-                Account
-              </th>
-              <th scope="col" className="w-[170px]">
-                Last login
-              </th>
-              <th scope="col" className="w-[130px]">
-                <span className="sr-only">Change</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((member) => (
-              <tr key={member.id} className={member.state === 'OFF' ? 'text-pencil' : ''}>
-                <td>
-                  <span className="block font-bold">
-                    {member.fullName}
-                    {member.id === ownId && ' (you)'}
-                  </span>
-                  <span className="block text-sm break-all text-pencil">{member.email}</span>
-                </td>
-                <td>{accessLabel(member.department)}</td>
-                <td>
-                  <span className="inline-flex items-center gap-2 font-semibold">
-                    <span aria-hidden className={`size-3 flex-none ${STATES[member.state].mark}`} />
-                    {STATES[member.state].text}
-                  </span>
-                </td>
-                <td className="tabular-nums">
-                  {member.lastLoginAt === null ? 'Never' : formatTime(member.lastLoginAt)}
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    className="row-link text-link min-h-11 font-semibold"
-                    aria-label={`Change ${member.fullName}`}
-                    onClick={() => open(member)}
-                  >
-                    Change
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ul className="sheet mt-5 divide-y divide-line">
+        {members.map((member) => (
+          <li key={member.id}>
+            <button
+              type="button"
+              aria-label={`Change ${member.fullName}`}
+              onClick={() => open(member)}
+              className="grid w-full items-center gap-x-6 gap-y-1 px-4 py-4 text-left hover:bg-ink/[0.035] sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_130px_60px]"
+            >
+              <span>
+                <span className="block font-semibold">
+                  {member.fullName}
+                  {member.id === ownId && ' (you)'}
+                </span>
+                <span className="block text-sm break-all text-pencil">{member.email}</span>
+              </span>
+              <span>{accessLabel(member.department)}</span>
+              <span>{member.state !== 'ACTIVE' && <Tag state={member.state} />}</span>
+              <span className="text-link max-md:hidden">Change</span>
+            </button>
+          </li>
+        ))}
+      </ul>
 
       <dialog
         ref={dialog}
         onClose={() => setOpened(null)}
         aria-labelledby="person"
-        className="m-auto w-[min(560px,calc(100vw-24px))] rounded-[3px] bg-card p-0 text-ink shadow-high"
+        className="m-auto w-[min(560px,calc(100vw-24px))] rounded-[8px] bg-card p-0 text-ink shadow-high"
       >
         {opened !== null && (
           <Person
@@ -228,7 +189,7 @@ function Person({
         <p className="text-sm text-pencil">Only another admin can change your own access.</p>
       )}
       <Problem text={error} />
-      <div className="mt-6 flex flex-wrap items-center gap-5 pb-1">
+      <div className="mt-6 flex flex-wrap items-center gap-5">
         <button type="submit" disabled={busy} className="block-button block-button-primary">
           {busy ? 'Saving' : member === null ? 'Add and get the link' : 'Save'}
         </button>
@@ -296,7 +257,7 @@ function LinkCard({
       <p className="text-sm text-pencil">
         You cannot see it again after closing this. If it gets lost, make a new one.
       </p>
-      <div className="mt-5 pb-1">
+      <div className="mt-5">
         <button type="button" onClick={onDone} className="block-button block-button-primary">
           Finished
         </button>

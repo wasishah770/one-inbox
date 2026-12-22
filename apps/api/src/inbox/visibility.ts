@@ -62,7 +62,7 @@ export function statusFor(
     : statusOfDrafts(message.drafts);
 }
 
-/** Finds the messages in a step, judged by one department's drafts, or by all when it is null. */
+/** Finds the messages in a list, judged by one department's drafts, or by all when it is null. */
 export function messagesInStage(
   department: Department | null,
   stage: Stage,

@@ -95,7 +95,7 @@ export function LoginScreen({ demo }: { demo: Demo | null }) {
       <div className="relative mx-auto flex min-h-dvh max-w-[1500px] items-end px-5 pt-[45dvh] pb-6 lg:px-[4vw] lg:pt-0 lg:pb-[6vh]">
         <form
           onSubmit={(event) => void submit(event)}
-          className={`w-full rounded-[3px] bg-card p-6 shadow-high transition-all duration-700 sm:max-w-[400px] sm:p-8 ${entering ? 'translate-y-10 opacity-0' : ''}`}
+          className={`w-full rounded-[8px] bg-card p-6 shadow-high transition-all duration-700 sm:max-w-[400px] sm:p-8 ${entering ? 'translate-y-10 opacity-0' : ''}`}
         >
           <p className="text-[17px] leading-snug">
             Messages from staff, dealers and residents, sorted by department and drafted for you to

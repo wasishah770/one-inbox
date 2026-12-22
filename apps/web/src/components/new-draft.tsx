@@ -34,16 +34,18 @@ export function NewDraft({
 
   if (!open) {
     return (
-      <button type="button" className="block-button" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="text-link min-h-11 justify-self-start font-medium"
+        onClick={() => setOpen(true)}
+      >
         {label}
       </button>
     );
   }
   return (
-    <div className="w-full rounded-[2px] bg-card p-5 shadow-high sm:p-8">
-      <h2 className="mb-5 text-[1.9rem] leading-tight font-extrabold tracking-[-0.03em]">
-        New draft
-      </h2>
+    <div className="sheet p-5 sm:p-7">
+      <h2 className="mb-5 text-2xl leading-tight font-extrabold tracking-[-0.02em]">New record</h2>
       <DraftForm
         start={{
           recordType:
@@ -55,7 +57,7 @@ export function NewDraft({
         staff={staff}
         busy={busy}
         error={error}
-        saveLabel="Save the draft"
+        saveLabel="Save"
         onSave={save}
         onCancel={() => {
           setOpen(false);

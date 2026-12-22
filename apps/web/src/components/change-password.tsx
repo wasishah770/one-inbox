@@ -25,7 +25,7 @@ export function ChangePassword() {
   }
 
   return (
-    <form onSubmit={submit} className="mt-8 bg-card p-5 shadow-card sm:p-8">
+    <form onSubmit={submit} className="mt-8 sheet p-5 sm:p-7">
       <h2 className="mb-5 text-2xl font-extrabold tracking-[-0.02em]">Change your password</h2>
       <label htmlFor="currentPassword" className="block font-semibold">
         Current password
@@ -45,7 +45,7 @@ export function ChangePassword() {
           Your password is changed. Other devices were logged out.
         </p>
       )}
-      <div className="mt-4 pb-1">
+      <div className="mt-4">
         <button type="submit" disabled={busy} className="block-button block-button-primary">
           {busy ? 'Saving' : 'Change the password'}
         </button>

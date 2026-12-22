@@ -19,13 +19,12 @@ export const MESSAGE_STATUSES = [
 ] as const;
 export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
 
-/** The three steps every message goes through, as staff see them. */
-export const STAGES = ['TO_READ', 'TO_CHECK', 'DONE'] as const;
+/** The two lists of the inbox: messages that still need something, and finished ones. */
+export const STAGES = ['TO_DO', 'DONE'] as const;
 export type Stage = (typeof STAGES)[number];
 
 export const STAGE_STATUSES: Readonly<Record<Stage, readonly MessageStatus[]>> = {
-  TO_READ: ['RECEIVED', 'PROCESSING', 'FAILED'],
-  TO_CHECK: ['NEEDS_INFO', 'AWAITING_REVIEW'],
+  TO_DO: ['RECEIVED', 'PROCESSING', 'FAILED', 'NEEDS_INFO', 'AWAITING_REVIEW'],
   DONE: ['COMPLETED'],
 };
 
@@ -109,7 +108,7 @@ export const OverviewQuerySchema = z.strictObject({ department: DepartmentSchema
 export type OverviewQuery = z.output<typeof OverviewQuerySchema>;
 
 export interface InboxOverview {
-  /** Messages in each step. */
+  /** Messages in each list. */
   readonly stages: Readonly<Record<Stage, number>>;
   /** Drafts that wait for a decision, for each department the staff member works with. */
   readonly waiting: Readonly<Partial<Record<Department, number>>>;

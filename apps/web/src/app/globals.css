@@ -1,20 +1,20 @@
 @import 'tailwindcss';
 
 /*
- * An architect's model table: concrete grey, white card, black print and one yellow marker.
- * Light falls from the upper left everywhere, in the 3D model and on the page.
+ * White sheets on light grey, black print, and one yellow marker for what needs a person.
+ * The login page is the table of an architect's model, in concrete grey.
  */
 @theme {
   --font-sans: var(--font-hanken), 'Segoe UI', 'Noto Sans', sans-serif;
   --color-concrete: #d9d8d2;
+  --color-paper: #f4f3ef;
+  --color-line: #e3e2dc;
   --color-kerb: #c3c2ba;
   --color-card: #fdfdfb;
   --color-ink: #1c1b18;
   --color-pencil: #55544d;
   --color-marker: #ffe100;
-  --color-marker-side: #c9b100;
   --color-alarm: #a8221a;
-  --shadow-card: 1px 2px 2px rgb(28 27 24 / 0.1), 10px 18px 30px -14px rgb(28 27 24 / 0.34);
   --shadow-high: 2px 4px 6px rgb(28 27 24 / 0.12), 24px 40px 70px -24px rgb(28 27 24 / 0.5);
 }
 
@@ -52,44 +52,44 @@
 }
 
 @layer components {
-  /* Buttons are little blocks: they stand on the page and go down when pressed. */
+  .page-title {
+    font-size: 1.9rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+  }
+  .sheet {
+    overflow: hidden;
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    background: var(--color-card);
+  }
+
   .block-button {
-    --side: #b2b1a8;
     display: inline-flex;
     min-height: 44px;
     align-items: center;
     justify-content: center;
     gap: 8px;
     padding: 0 18px;
-    border-radius: 3px;
-    background: #eeede8;
-    box-shadow:
-      0 4px 0 var(--side),
-      5px 9px 10px -3px rgb(28 27 24 / 0.3);
+    border: 1px solid #b9b8af;
+    border-radius: 6px;
+    background: var(--color-card);
     font-weight: 600;
-    transition:
-      transform 90ms ease-out,
-      box-shadow 90ms ease-out;
   }
   .block-button:hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow:
-      0 5px 0 var(--side),
-      6px 11px 12px -3px rgb(28 27 24 / 0.3);
-  }
-  .block-button:active:not(:disabled) {
-    transform: translateY(4px);
-    box-shadow:
-      0 0 0 var(--side),
-      1px 2px 3px rgb(28 27 24 / 0.3);
+    border-color: var(--color-ink);
   }
   .block-button:disabled {
     color: var(--color-pencil);
-    background: #dddcd6;
+    background: var(--color-line);
   }
   .block-button-primary:not(:disabled) {
-    --side: var(--color-marker-side);
+    border-color: var(--color-marker);
     background: var(--color-marker);
+  }
+  .block-button-primary:hover:not(:disabled) {
+    background: #f2d600;
   }
 
   .input {
@@ -97,7 +97,7 @@
     min-height: 44px;
     padding: 9px 12px;
     border: 1px solid #8f8e85;
-    border-radius: 3px;
+    border-radius: 6px;
     background: #fff;
     font-size: 16px;
   }
@@ -115,175 +115,8 @@
     text-decoration-thickness: 2px;
   }
 
-  /* The enamel number plate on the gate of a plot, held by two screws. */
-  .plate {
-    position: relative;
-    display: inline-flex;
-    min-width: 92px;
-    height: 36px;
-    align-items: center;
-    justify-content: center;
-    padding: 0 18px;
-    border: 2px solid var(--color-ink);
-    border-radius: 4px;
-    background: #fff;
-    box-shadow:
-      inset 0 0 0 2px #fff,
-      inset 0 0 0 3px var(--color-kerb),
-      1px 2px 0 var(--color-pencil),
-      3px 5px 6px -2px rgb(28 27 24 / 0.35);
-    font-size: 17px;
-    font-weight: 800;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .plate::before,
-  .plate::after {
-    position: absolute;
-    top: 50%;
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: var(--color-pencil);
-    content: '';
-    translate: 0 -50%;
-  }
-  .plate::before {
-    left: 7px;
-  }
-  .plate::after {
-    right: 7px;
-  }
-  .plate-large {
-    min-width: 132px;
-    height: 52px;
-    font-size: 26px;
-  }
-  /* The place where a plate would hang. */
-  .plate-empty {
-    border: 2px dashed #8f8e85;
-    background: transparent;
-    box-shadow: none;
-    color: var(--color-pencil);
-    font-size: 14px;
-    font-weight: 500;
-  }
-  .plate-empty::before,
-  .plate-empty::after {
-    background: transparent;
-    box-shadow: inset 0 0 0 1px #8f8e85;
-  }
-
-  /* Tables are pages of a register: a double rule under the head, and ruled columns. */
-  .ledger {
-    width: 100%;
-    border-collapse: collapse;
-    text-align: left;
-  }
-  .ledger thead th {
-    padding: 14px 16px 10px;
-    border-bottom: 5px double var(--color-ink);
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .ledger td {
-    padding: 14px 16px;
-    border-bottom: 1px solid var(--color-kerb);
-    vertical-align: middle;
-  }
-  .ledger td + td,
-  .ledger thead th + th {
-    border-left: 1px solid var(--color-kerb);
-  }
-  .ledger .day th {
-    padding: 18px 16px 6px;
-    border-bottom: 1px solid var(--color-ink);
-    font-weight: 700;
-  }
-  .ledger tbody tr:not(.day) {
-    position: relative;
-  }
-  .ledger tbody tr:not(.day):hover {
-    background: rgb(255 225 0 / 0.14);
-  }
-  /* One link per row covers all of it. Other controls in the row stand above that link. */
-  .row-link::after {
-    position: absolute;
-    inset: 0;
-    content: '';
-  }
-  .above-row-link {
-    position: relative;
-    z-index: 1;
-  }
-
-  /* On a phone every row becomes a card, and each value stands on its own line. */
-  @media (width < 768px) {
-    .ledger,
-    .ledger tbody,
-    .ledger .day,
-    .ledger .day th {
-      display: block;
-    }
-    .ledger thead {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-    .ledger tbody tr:not(.day) {
-      display: grid;
-      gap: 10px;
-      padding: 16px;
-      border-bottom: 1px solid var(--color-pencil);
-    }
-    .ledger td {
-      padding: 0;
-      border: 0 !important;
-      text-align: left !important;
-    }
-    .ledger td:empty {
-      display: none;
-    }
-  }
-
-  /* The rubber stamp on a decided draft. */
-  .stamp {
-    border: 3px solid currentColor;
-    border-radius: 4px;
-    transform: rotate(-5deg);
-  }
-  .stamp-press {
-    animation: press 420ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
-  }
-
   dialog::backdrop {
     background: rgb(28 27 24 / 0.45);
-  }
-  dialog[open] {
-    animation: lay-down 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-}
-
-@keyframes press {
-  0% {
-    opacity: 0;
-    transform: perspective(500px) translateZ(190px) rotate(-14deg);
-  }
-  62% {
-    opacity: 1;
-    transform: perspective(500px) translateZ(-14px) rotate(-5deg);
-  }
-  100% {
-    transform: perspective(500px) translateZ(0) rotate(-5deg);
-  }
-}
-
-@keyframes lay-down {
-  from {
-    opacity: 0;
-    transform: perspective(1200px) translateY(-24px) rotateX(7deg);
   }
 }
 

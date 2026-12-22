@@ -9,11 +9,11 @@ import { useAction } from './use-action';
 export function ReadButton({
   messageIds,
   label,
-  asLink = false,
+  primary = false,
 }: {
   messageIds: readonly string[];
   label: string;
-  asLink?: boolean;
+  primary?: boolean;
 }) {
   const router = useRouter();
   const { run, busy, error } = useAction();
@@ -29,7 +29,7 @@ export function ReadButton({
         type="button"
         onClick={() => void run(start, () => router.refresh())}
         disabled={busy}
-        className={asLink ? 'text-link font-medium' : 'block-button block-button-primary'}
+        className={`block-button ${primary ? 'block-button-primary' : ''}`}
       >
         {busy ? 'Starting' : label}
       </button>

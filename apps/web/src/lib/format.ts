@@ -1,4 +1,4 @@
-import type { MessageChannel, MessageStatus, RecordStatus, Stage } from '@one-inbox/shared';
+import type { MessageChannel } from '@one-inbox/shared';
 
 const TIME_ZONE = 'Asia/Karachi';
 
@@ -53,27 +53,16 @@ export function formatTime(iso: string): string {
   });
 }
 
-export function formatClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
+/** The time for today's items and the date for older ones, by the calendar of Pakistan. */
+export function shortTime(iso: string, now: Date): string {
+  const day = (instant: Date) => instant.toLocaleDateString('en-CA', { timeZone: TIME_ZONE });
+  const instant = new Date(iso);
+  return instant.toLocaleString('en-GB', {
+    ...(day(instant) === day(now)
+      ? { hour: '2-digit', minute: '2-digit' }
+      : { day: 'numeric', month: 'short' }),
     timeZone: TIME_ZONE,
   });
-}
-
-/** "Today", "Yesterday" or "Monday, 21 December 2026", by the calendar of Pakistan. */
-export function dayLabel(iso: string, now: Date): string {
-  const day = (instant: Date) => instant.toLocaleDateString('en-CA', { timeZone: TIME_ZONE });
-  const received = new Date(iso);
-  if (day(received) === day(now)) return 'Today';
-  if (day(received) === day(new Date(now.getTime() - 24 * 60 * 60 * 1000))) return 'Yesterday';
-  const [weekday, date] = [{ weekday: 'long' }, { dateStyle: 'long' }].map((options) =>
-    received.toLocaleDateString('en-GB', {
-      ...(options as Intl.DateTimeFormatOptions),
-      timeZone: TIME_ZONE,
-    }),
-  );
-  return `${weekday}, ${date}`;
 }
 
 export const CHANNEL_LABELS: Readonly<Record<MessageChannel, string>> = {
@@ -81,40 +70,4 @@ export const CHANNEL_LABELS: Readonly<Record<MessageChannel, string>> = {
   SMS: 'SMS',
   EMAIL: 'Email',
   WEB: 'Web form',
-};
-
-export const STATUS_LABELS: Readonly<Record<MessageStatus, string>> = {
-  RECEIVED: 'New',
-  PROCESSING: 'Being read',
-  NEEDS_INFO: 'Details missing',
-  AWAITING_REVIEW: 'Ready to check',
-  COMPLETED: 'Done',
-  FAILED: 'Could not be read',
-};
-
-/** The three steps of the inbox, with the one thing to know about each. */
-export const STAGE_TEXT: Readonly<
-  Record<Stage, { readonly name: string; readonly hint: string; readonly empty: string }>
-> = {
-  TO_READ: {
-    name: 'New',
-    hint: 'The AI reads these and writes a draft.',
-    empty: 'No new messages. Everything has been read.',
-  },
-  TO_CHECK: {
-    name: 'To check',
-    hint: 'A draft is ready. You decide.',
-    empty: 'Nothing waits for a decision.',
-  },
-  DONE: {
-    name: 'Done',
-    hint: 'Approved or rejected by a person.',
-    empty: 'Nothing is finished yet.',
-  },
-};
-
-export const RECORD_STATUS_LABELS: Readonly<Record<RecordStatus, string>> = {
-  OPEN: 'To do',
-  DONE: 'Done',
-  CANCELLED: 'Cancelled',
 };

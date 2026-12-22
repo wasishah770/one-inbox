@@ -22,7 +22,7 @@ export function DismissButton({ messageId }: { messageId: string }) {
           )
         }
       >
-        Close it, no record needed
+        No record needed
       </button>
       <Problem text={error} />
     </>

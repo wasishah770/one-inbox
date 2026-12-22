@@ -33,7 +33,7 @@ export function NewMessage() {
         ref={dialog}
         onClose={() => setOpen(false)}
         aria-labelledby="new-message"
-        className="m-auto w-[min(640px,calc(100vw-24px))] rounded-[3px] bg-card p-0 text-ink shadow-high"
+        className="m-auto w-[min(640px,calc(100vw-24px))] rounded-[8px] bg-card p-0 text-ink shadow-high"
       >
         {open && <MessageForm onCancel={() => dialog.current?.close()} />}
       </dialog>
@@ -86,18 +86,15 @@ function MessageForm({ onCancel }: { onCancel: () => void }) {
       <h2 id="new-message" className="text-3xl font-extrabold tracking-[-0.03em]">
         New message
       </h2>
-      <p className="mt-2">Paste what you received, in English or Roman Urdu.</p>
-
-      <label htmlFor="body" className="mt-6 block font-semibold">
-        Text
+      <label htmlFor="body" className="mt-4 block">
+        Paste the message, or add a voice note or photo.
       </label>
       <textarea id="body" name="body" rows={5} maxLength={10_000} className="input mt-1.5" />
 
-      <p className="mt-5 font-semibold">Voice notes and photos</p>
-      <div className="mt-2 flex flex-wrap items-center gap-4 pb-1">
+      <div className="mt-3 flex flex-wrap items-center gap-4">
         <VoiceRecorder onRecorded={(file) => void addFiles([file])} />
         <label className="block-button cursor-pointer focus-within:outline-3 focus-within:outline-offset-2">
-          Choose files
+          Add photo or audio
           <input
             type="file"
             multiple
@@ -131,51 +128,54 @@ function MessageForm({ onCancel }: { onCancel: () => void }) {
         </ul>
       )}
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-3">
-        <div>
-          <label htmlFor="senderName" className="block font-semibold">
-            Sender name
-          </label>
-          <input id="senderName" name="senderName" maxLength={120} className="input mt-1.5" />
+      <details className="mt-4">
+        <summary className="text-link min-h-11 py-2 font-medium">Who sent it? (optional)</summary>
+        <div className="mt-2 grid gap-4 sm:grid-cols-3">
+          <div>
+            <label htmlFor="senderName" className="block font-semibold">
+              Name
+            </label>
+            <input id="senderName" name="senderName" maxLength={120} className="input mt-1.5" />
+          </div>
+          <div>
+            <label htmlFor="senderPhone" className="block font-semibold">
+              Phone
+            </label>
+            <input
+              id="senderPhone"
+              name="senderPhone"
+              type="tel"
+              maxLength={30}
+              className="input mt-1.5"
+            />
+          </div>
+          <div>
+            <label htmlFor="channel" className="block font-semibold">
+              Came through
+            </label>
+            <select id="channel" name="channel" defaultValue="WHATSAPP" className="input mt-1.5">
+              {MESSAGE_CHANNELS.map((channel) => (
+                <option key={channel} value={channel}>
+                  {CHANNEL_LABELS[channel]}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <div>
-          <label htmlFor="senderPhone" className="block font-semibold">
-            Sender phone
-          </label>
-          <input
-            id="senderPhone"
-            name="senderPhone"
-            type="tel"
-            maxLength={30}
-            className="input mt-1.5"
-          />
-        </div>
-        <div>
-          <label htmlFor="channel" className="block font-semibold">
-            Came through
-          </label>
-          <select id="channel" name="channel" defaultValue="WHATSAPP" className="input mt-1.5">
-            {MESSAGE_CHANNELS.map((channel) => (
-              <option key={channel} value={channel}>
-                {CHANNEL_LABELS[channel]}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      </details>
 
       {error !== null && (
         <p role="alert" className="mt-5 font-medium text-alarm">
           {error}
         </p>
       )}
-      <div className="mt-7 flex flex-wrap items-center gap-5 pb-1">
+      <div className="mt-7 flex flex-wrap items-center gap-5">
         <button
           type="submit"
           disabled={sending}
-          className="block-button block-button-primary min-w-40"
+          className="block-button block-button-primary min-w-32"
         >
-          {sending ? 'Sending' : 'Send to the inbox'}
+          {sending ? 'Sending' : 'Send'}
         </button>
         <button type="button" onClick={onCancel} className="text-link min-h-11 font-medium">
           Cancel

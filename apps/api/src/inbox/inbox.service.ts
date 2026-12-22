@@ -18,6 +18,7 @@ import {
   STAGES,
   UPLOAD_LIMITS,
   type CreateMessage,
+  type Department,
   type InboxOverview,
   type ListMessages,
   type MessageDetail,
@@ -130,7 +131,8 @@ export class InboxService {
     staff: StaffView,
     { department: requested }: OverviewQuery,
   ): Promise<InboxOverview> {
-    const department = requestedDepartment(staff, requested) ?? departmentScope(staff);
+    const chosen = requestedDepartment(staff, requested);
+    const department = chosen ?? departmentScope(staff);
     const [rows, ...counts] = await Promise.all([
       this.prisma.draft.groupBy({
         by: ['department'],
@@ -138,7 +140,9 @@ export class InboxService {
         _count: true,
       }),
       ...STAGES.map((stage) =>
-        this.prisma.message.count({ where: messagesInStage(department, stage) }),
+        this.prisma.message.count({
+          where: { AND: [messagesInStage(department, stage), withDraftFor(chosen)] },
+        }),
       ),
     ]);
     const stages = Object.fromEntries(
@@ -163,7 +167,7 @@ export class InboxService {
         AND: [
           visibleMessages(staff),
           stage === undefined ? {} : messagesInStage(department ?? departmentScope(staff), stage),
-          department === undefined ? {} : { drafts: { some: { department } } },
+          withDraftFor(department),
           q === undefined ? {} : matching(staff, q),
         ],
       },
@@ -340,6 +344,11 @@ async function findQueued(
     SELECT payload ->> 'messageId' AS id FROM jobs
      WHERE status IN ('PENDING', 'RUNNING') AND payload ->> 'messageId' = ANY(${messageIds})`;
   return new Set(rows.map(({ id }) => id));
+}
+
+/** A message nobody has read belongs to no department yet, so choosing one leaves it out. */
+function withDraftFor(department: Department | undefined): Prisma.MessageWhereInput {
+  return department === undefined ? {} : { drafts: { some: { department } } };
 }
 
 /** Searches what staff can see: the message, its files, the sender, and their own drafts. */

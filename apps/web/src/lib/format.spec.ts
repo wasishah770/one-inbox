@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { dayLabel, formatPhone, spokenAmount } from './format';
+import { formatPhone, shortTime, spokenAmount } from './format';
 import { describeEntry } from './history';
 import { queryOf } from './query';
 
-describe('dayLabel', () => {
+describe('shortTime', () => {
   // 01:00 on 23 December in Pakistan, while it is still the 22nd in UTC.
   const now = new Date('2026-12-22T20:00:00Z');
 
   it('follows the calendar of Pakistan', () => {
-    expect(dayLabel('2026-12-22T19:30:00Z', now)).toBe('Today');
-    expect(dayLabel('2026-12-22T18:30:00Z', now)).toBe('Yesterday');
-    expect(dayLabel('2026-12-21T10:00:00Z', now)).toBe('Monday, 21 December 2026');
+    expect(shortTime('2026-12-22T19:30:00Z', now)).toBe('00:30');
+    expect(shortTime('2026-12-22T18:30:00Z', now)).toBe('22 Dec');
   });
 });
 

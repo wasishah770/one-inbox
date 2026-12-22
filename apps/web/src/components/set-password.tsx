@@ -46,7 +46,7 @@ export function SetPassword() {
   return (
     <main className="mx-auto grid min-h-dvh max-w-[460px] content-center px-4 py-10">
       <p className="mb-4 text-xl font-extrabold tracking-[-0.03em]">One Inbox</p>
-      <div className="rounded-[3px] bg-card p-6 shadow-high sm:p-8">
+      <div className="rounded-[8px] bg-card p-6 shadow-high sm:p-8">
         {link.kind === 'checking' && <p role="status">Checking your link</p>}
         {link.kind === 'refused' && (
           <>

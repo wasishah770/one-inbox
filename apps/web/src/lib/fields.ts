@@ -82,10 +82,6 @@ export function fieldsOf(recordType: RecordType): FieldName[] {
   return Object.keys(RECORD_PAYLOAD_SCHEMAS[recordType].shape) as FieldName[];
 }
 
-export function fieldLabel(name: string): string {
-  return name in FIELDS ? FIELDS[name as FieldName].label : name;
-}
-
 /** A value as staff read it, or null when the message did not say. */
 export function displayValue(name: FieldName, value: unknown): string | null {
   if (value === null || value === undefined || value === '') return null;

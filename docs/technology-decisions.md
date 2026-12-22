@@ -99,7 +99,7 @@ The final list of packages per workspace will be set during scaffolding. Anythin
 ### three 0.187.0: the 3D scale model
 
 - **Docs:** https://threejs.org/docs/ · MIT license, no runtime dependencies.
-- **Use:** the model of the society on the login page, and the six department buildings above the inbox. It is loaded after the page, so the forms and links work before it arrives and without it (no WebGL). Everything is built from code: there are no model files, and no extra React 3D library.
+- **Use:** the model of the society on the login page. The working screens have no 3D, so that they stay simple. It is loaded after the page, so the forms and links work before it arrives and without it (no WebGL). Everything is built from code: there are no model files, and no extra React 3D library.
 - **Care for the device:** with "reduce motion" switched on, the model stands still. The inbox model draws only while something moves.
 
 ### NestJS 12.7.4 (@nestjs/cli 12.0.15)

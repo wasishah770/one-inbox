@@ -8,6 +8,7 @@ import {
   RECORD_TYPES,
   REQUIRED_FIELDS,
   type DraftView,
+  type RecordPayload,
   type RecordType,
   type StaffView,
 } from '@one-inbox/shared';
@@ -30,43 +31,54 @@ function isRequired(recordType: RecordType, name: string): boolean {
   return (REQUIRED_FIELDS[recordType] as readonly string[]).includes(name);
 }
 
-/** The facts of a draft or a record, as staff read them. */
+/** What the message says, one line per detail. Details it does not mention are only named. */
 export function Facts({ recordType, payload }: Pick<DraftView, 'recordType' | 'payload'>) {
   const values = payload as Readonly<Record<string, unknown>>;
+  const facts = fieldsOf(recordType).map((name) => ({
+    name,
+    label: FIELDS[name].label,
+    required: isRequired(recordType, name),
+    text:
+      name === 'promises' && 'promises' in payload
+        ? payload.promises.map(describePromise).join('\n') || null
+        : displayValue(name, values[name]),
+  }));
+  const absent = facts.filter(({ text, required }) => text === null && !required);
   return (
-    <dl className="grid gap-x-8 sm:grid-cols-2">
-      {fieldsOf(recordType).map((name) => {
-        const { label, kind } = FIELDS[name];
-        const text = displayValue(name, values[name]);
-        const required = isRequired(recordType, name);
-        const wide = kind === 'longText' || kind === 'promises';
-        return (
-          <div key={name} className={`border-t border-kerb py-2.5 ${wide ? 'sm:col-span-2' : ''}`}>
-            <dt className="text-sm text-pencil">{label}</dt>
-            <dd className="min-h-6 text-[17px] font-medium break-words" dir="auto">
-              {kind === 'promises' && 'promises' in payload && payload.promises.length > 0
-                ? payload.promises.map((promise, index) => (
-                    <span key={index} className="block">
-                      {[
-                        promise.amountPkr === null ? null : displayMoney(promise.amountPkr),
-                        promise.dueBy === null ? null : `by ${formatDate(promise.dueBy)}`,
-                        promise.note,
-                      ]
-                        .filter((part) => part !== null)
-                        .join(', ')}
-                    </span>
-                  ))
-                : (text ?? (
-                    <span className={required ? 'font-semibold text-alarm' : 'text-pencil'}>
-                      {required ? 'Missing' : 'Not stated'}
-                    </span>
-                  ))}
-            </dd>
-          </div>
-        );
-      })}
-    </dl>
+    <>
+      <dl className="divide-y divide-line border-y border-line">
+        {facts
+          .filter((fact) => !absent.includes(fact))
+          .map(({ name, label, text }) => (
+            <div key={name} className="grid gap-x-6 py-2.5 sm:grid-cols-[160px_minmax(0,1fr)]">
+              <dt className="text-pencil">{label}</dt>
+              <dd className="font-semibold break-words whitespace-pre-line" dir="auto">
+                {text ?? <span className="text-alarm">Missing</span>}
+              </dd>
+            </div>
+          ))}
+      </dl>
+      {absent.length > 0 && (
+        <p className="mt-3 text-sm text-pencil">
+          Not mentioned: {absent.map(({ label }) => label.toLowerCase()).join(', ')}
+        </p>
+      )}
+    </>
   );
+}
+
+function describePromise({
+  amountPkr,
+  dueBy,
+  note,
+}: RecordPayload<'RECOVERY_PROMISE'>['promises'][number]) {
+  return [
+    amountPkr === null ? null : displayMoney(amountPkr),
+    dueBy === null ? null : `by ${formatDate(dueBy)}`,
+    note,
+  ]
+    .filter((part) => part !== null)
+    .join(', ');
 }
 
 export interface DraftChanges {
@@ -136,7 +148,7 @@ export function DraftForm({
       <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <label htmlFor={`${id}-type`} className="block text-sm font-semibold">
-            Kind of record
+            Type
           </label>
           <select
             id={`${id}-type`}
@@ -155,14 +167,14 @@ export function DraftForm({
           </select>
           {!canReview(staff, RECORD_DEPARTMENT[recordType]) && (
             <p role="status" className="mt-2 bg-marker px-3 py-2 font-medium">
-              Saving hands this draft to {departmentLabel(RECORD_DEPARTMENT[recordType])}. You will
-              no longer see it.
+              Saving moves this to {departmentLabel(RECORD_DEPARTMENT[recordType])}. You will no
+              longer see it.
             </p>
           )}
         </div>
         <div className="sm:col-span-2">
           <label htmlFor={`${id}-summary`} className="block text-sm font-semibold">
-            Summary, in one sentence
+            Summary
           </label>
           <textarea
             id={`${id}-summary`}
@@ -281,7 +293,7 @@ export function DraftForm({
       </div>
 
       <Problem text={error} />
-      <div className="mt-6 flex flex-wrap items-center gap-5 pb-1">
+      <div className="mt-6 flex flex-wrap items-center gap-5">
         <button type="submit" disabled={busy} className="block-button block-button-primary">
           {busy ? 'Saving' : saveLabel}
         </button>

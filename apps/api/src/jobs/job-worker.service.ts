@@ -144,12 +144,14 @@ export class JobWorker implements OnApplicationShutdown {
   }
 
   private async scheduleNextRun(): Promise<void> {
-    const next = await this.prisma.job.findFirst({
-      where: { status: 'PENDING' },
-      orderBy: { runAfter: 'asc' },
-      select: { runAfter: true },
-    });
-    if (next !== null) this.wakeIn(Math.max(next.runAfter.getTime() - Date.now(), 0) + 500);
+    // Running jobs count too: if their process has died, nobody else may come to pick them up.
+    const [next] = await this.prisma.$queryRaw<{ dueAt: Date | null }[]>`
+      SELECT min(CASE WHEN status = 'PENDING' THEN run_after
+                      ELSE locked_at + ${STALE_AFTER}::interval END) AS "dueAt"
+        FROM jobs
+       WHERE status IN ('PENDING', 'RUNNING')`;
+    const dueAt = next?.dueAt ?? null;
+    if (dueAt !== null) this.wakeIn(Math.max(dueAt.getTime() - Date.now(), 0) + 500);
   }
 
   private wakeIn(delayMs: number): void {

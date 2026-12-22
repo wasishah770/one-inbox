@@ -4,7 +4,7 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 
 ![The login page: a scale model of the housing society](docs/images/login.jpg)
 
-![The inbox: three steps, and a table that says what to do next](docs/images/inbox.jpg)
+![The inbox: one list of messages, with what each one needs](docs/images/inbox.jpg)
 
 ## Status
 
@@ -72,28 +72,23 @@ Press `Ctrl+C` to stop the app. `docker compose stop` stops the database and kee
 
 ## Use it
 
-The inbox has three steps, and every row says what to do next.
-
-1. **New:** choose **Have the AI read it**. Only the sample messages wait for this click, because every message uses some of the free AI allowance. Messages you add yourself are read at once.
-2. **To check:** open the message and compare the draft with the original. Warnings are red. Then **Approve** it, **Edit** it, or **Reject** it with a reason.
-3. **Done:** an approved draft is now an official record with a number such as `SAL-000001`.
+1. **Read:** press **Read new messages with AI**. Only the sample messages wait for this click, because every message uses some of the free AI allowance. Messages you add yourself are read at once.
+2. **Check:** open a message. The original is on the left, the prepared record on the right.
+3. **Decide:** press **Approve**, **Edit** or **Reject**. An approved record gets a number such as `SAL-000001` and appears under **Records**, where you mark it as done.
 
 With **New message** you can add a text, record a voice note, or upload photos.
 
-**When something is missing or goes wrong**
-
 | Situation                        | What to do                                                                                                         |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| A draft has missing details      | Copy the questions, send them to the sender, and paste the answer. The AI fills only the empty details             |
-| The AI could not read a message  | Try again, or write the draft yourself                                                                             |
-| The AI overlooked something      | **Add another draft** below the drafts                                                                             |
-| The draft is for someone else    | **Edit** it and change the kind of record. It moves to the right department                                        |
-| A message needs no record        | **Close it, no record needed**                                                                                     |
-| A draft was rejected by mistake  | **Open this draft again**                                                                                          |
-| A record is finished             | Open it under **Records** and mark it as done                                                                      |
+| Details are missing              | Copy the questions, send them to the sender, and paste the answer. The AI fills only the empty details             |
+| The AI could not read a message  | **Try again**, or **Fill it in by hand**                                                                           |
+| The AI overlooked something      | **Add another record**                                                                                             |
+| It belongs to another department | **Edit** it and change the type                                                                                    |
+| The message needs no record      | **No record needed**                                                                                               |
+| It was rejected by mistake       | **Undo the rejection**                                                                                             |
 | A record was approved by mistake | Open it under **Records** and cancel it with a reason. A cancelled booking makes its plot available for sale again |
 
-Every message shows what happened to it and who did it.
+**History and sources** below a message shows who did what, and what the AI looked up.
 
 **Accounts**
 

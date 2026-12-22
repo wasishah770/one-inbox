@@ -229,8 +229,8 @@ describe('overview', () => {
             .expect(200)
         ).body as InboxOverview
       ).stages;
-    expect(await stages('SALES')).toMatchObject({ TO_CHECK: 0, DONE: 1 });
-    expect(await stages('CUSTOMER_SERVICE')).toMatchObject({ TO_CHECK: 1, DONE: 0 });
+    expect(await stages('SALES')).toEqual({ TO_DO: 0, DONE: 1 });
+    expect(await stages('CUSTOMER_SERVICE')).toEqual({ TO_DO: 1, DONE: 0 });
   });
 });
 
@@ -273,15 +273,14 @@ describe('visibility', () => {
     ]);
     expect((await listed(sales))[0]?.drafts).toHaveLength(1);
     expect(await listed(sales, '&stage=DONE')).toHaveLength(1);
-    expect(await listed(sales, '&stage=TO_CHECK')).toHaveLength(0);
-    expect(await listed(admin, '&stage=TO_CHECK')).toHaveLength(1);
+    expect(await listed(sales, '&stage=TO_DO')).toHaveLength(0);
+    expect(await listed(admin, '&stage=TO_DO')).toHaveLength(1);
   });
 
   it('filters by the status a draft with missing details gives the department', async () => {
     await messageWith({ ...bookingDraft(), status: 'NEEDS_INFO' }, complaintDraft);
-    expect(await listed(sales, '&stage=TO_CHECK')).toMatchObject([{ status: 'NEEDS_INFO' }]);
+    expect(await listed(sales, '&stage=TO_DO')).toMatchObject([{ status: 'NEEDS_INFO' }]);
     expect(await listed(sales, '&stage=DONE')).toHaveLength(0);
-    expect(await listed(sales, '&stage=TO_READ')).toHaveLength(0);
   });
 
   it('protects the files of other departments', async () => {
