@@ -11,11 +11,11 @@ async function bootstrap(): Promise<void> {
   loadLocalEnvFile();
   const app = await NestFactory.create(AppModule);
   configureApp(app);
-  const { nodeEnv, port } = app.get<AppEnv>(APP_ENV);
+  const { nodeEnv, port, onVercel } = app.get<AppEnv>(APP_ENV);
   // In development, accept connections from this computer only.
   await (nodeEnv === 'development' ? app.listen(port, 'localhost') : app.listen(port));
-  // Pick up jobs left over from the last run.
-  app.get(JobWorker).kick();
+  // Pick up jobs left over from the last run. On Vercel this needs a request, which gives it time.
+  if (!onVercel) app.get(JobWorker).kick();
 }
 
 bootstrap().catch((error: unknown) => {

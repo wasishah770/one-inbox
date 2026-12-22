@@ -33,3 +33,26 @@ export class ScriptedModel extends ChatModel {
     });
   }
 }
+
+/** A complete answer about a buyer. */
+export const SAMPLE_LEAD: AgentOutput = {
+  ordersToSystem: [],
+  records: [
+    {
+      recordType: 'LEAD',
+      payload: {
+        plotCode: null,
+        name: null,
+        phone: '0312-9988776',
+        sizeMarla: 5,
+        preferredBlock: null,
+        budgetMinPkr: null,
+        budgetMaxPkr: null,
+        source: null,
+        callRequested: true,
+      },
+      summary: 'Wants a 5 marla plot',
+      openQuestions: [],
+    },
+  ],
+};

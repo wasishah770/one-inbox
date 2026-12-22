@@ -4,6 +4,9 @@
   "private": true,
   "description": "One Inbox API: message intake, AI agent, review workflow and MCP server.",
   "type": "module",
+  "engines": {
+    "node": "26.x"
+  },
   "scripts": {
     "build": "prisma generate && nest build",
     "dev": "prisma generate && nest start --watch",
@@ -15,6 +18,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "pnpm build && prisma db seed",
+    "db:online": "pnpm build && node --env-file=../../.env.online dist/database/app-role/run.js && node --env-file=../../.env.online node_modules/prisma/build/index.js migrate deploy && node --env-file=../../.env.online dist/database/seed/run.js",
     "agent:try": "pnpm build && node dist/agent/try.js"
   },
   "dependencies": {
@@ -26,6 +30,8 @@
     "@one-inbox/shared": "workspace:*",
     "@prisma/adapter-pg": "catalog:",
     "@prisma/client": "catalog:",
+    "@vercel/blob": "catalog:",
+    "@vercel/functions": "catalog:",
     "groq-sdk": "catalog:",
     "nodemailer": "catalog:",
     "pg": "catalog:",

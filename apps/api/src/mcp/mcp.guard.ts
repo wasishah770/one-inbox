@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import {
   Inject,
   Injectable,
@@ -8,6 +7,7 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { hasBearerToken } from '../auth/bearer.js';
 import { APP_ENV } from '../config/config.module.js';
 import type { AppEnv } from '../config/env.js';
 
@@ -24,18 +24,10 @@ export class McpGuard implements CanActivate {
     if (this.env.mcpToken === null) throw new NotFoundException();
 
     const http = context.switchToHttp();
-    const { authorization } = http.getRequest<Request>().headers;
-    const [, token] = /^Bearer (\S+)$/i.exec(authorization ?? '') ?? [];
-    if (token === undefined || !isSame(token, this.env.mcpToken)) {
+    if (!hasBearerToken(http.getRequest<Request>(), this.env.mcpToken)) {
       http.getResponse<Response>().setHeader('WWW-Authenticate', 'Bearer');
       throw new UnauthorizedException('A valid MCP token is required');
     }
     return true;
   }
-}
-
-/** Takes the same time wherever the difference is, so the token cannot be guessed bit by bit. */
-function isSame(a: string, b: string): boolean {
-  const digest = (value: string) => createHash('sha256').update(value).digest();
-  return timingSafeEqual(digest(a), digest(b));
 }

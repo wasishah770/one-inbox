@@ -2,10 +2,13 @@ import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { z } from 'zod';
 import { MessageProcessor } from '../agent/message-processor.service.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { BackgroundTime } from './background-time.js';
 
 const STALE_AFTER = '15 minutes';
 const RETRY_DELAYS_MS = [30_000, 120_000];
 const DATABASE_RETRY_MS = 30_000;
+/** Reading a message must not start when less time than this is left. */
+const TIME_FOR_ONE_JOB_MS = 100_000;
 
 const PayloadSchema = z.object({ messageId: z.uuid() });
 
@@ -18,7 +21,8 @@ interface ClaimedJob {
 
 /**
  * Runs queued jobs one at a time, which also suits Groq's per-minute limits. Jobs live in the
- * database, so nothing is lost if the process stops: another run picks them up.
+ * database, so nothing is lost if the process stops: another run picks them up. On Vercel, where
+ * time is limited, that is the next time somebody opens the inbox, or the daily job.
  */
 @Injectable()
 export class JobWorker implements OnApplicationShutdown {
@@ -27,16 +31,21 @@ export class JobWorker implements OnApplicationShutdown {
   private requested = false;
   private stopped = false;
   private timer: NodeJS.Timeout | undefined;
+  /** Ends the wait of a timer that is no longer needed. */
+  private endWait: (() => void) | undefined;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly processor: MessageProcessor,
+    private readonly time: BackgroundTime,
   ) {}
 
   /** Starts working through due jobs in the background. Safe to call at any time. */
   kick(): void {
     this.requested = true;
-    if (!this.stopped) this.running ??= this.run();
+    if (this.stopped) return;
+    this.running ??= this.run();
+    this.time.keepAlive(this.running);
   }
 
   /** Resolves when no due job is left. */
@@ -46,7 +55,7 @@ export class JobWorker implements OnApplicationShutdown {
 
   async onApplicationShutdown(): Promise<void> {
     this.stopped = true;
-    clearTimeout(this.timer);
+    this.cancelTimer();
     await this.running;
   }
 
@@ -67,9 +76,9 @@ export class JobWorker implements OnApplicationShutdown {
     this.running = undefined;
   }
 
-  /** Returns false when no job is due or the app is shutting down. */
+  /** Returns false when no job is due, the time is up, or the app is shutting down. */
   private async runNextJob(): Promise<boolean> {
-    if (this.stopped) return false;
+    if (this.stopped || this.time.left() < TIME_FOR_ONE_JOB_MS) return false;
     // SKIP LOCKED lets several workers claim jobs without ever taking the same one. A job that
     // has been running for too long belongs to a process that died, so it is claimed again.
     const [job] = await this.prisma.$queryRaw<ClaimedJob[]>`
@@ -155,10 +164,21 @@ export class JobWorker implements OnApplicationShutdown {
   }
 
   private wakeIn(delayMs: number): void {
+    this.cancelTimer();
+    if (this.stopped || this.time.left() - delayMs < TIME_FOR_ONE_JOB_MS) return;
+    this.time.keepAlive(
+      new Promise<void>((resolve) => {
+        this.endWait = resolve;
+        this.timer = setTimeout(() => {
+          this.kick();
+          resolve();
+        }, delayMs);
+      }),
+    );
+  }
+
+  private cancelTimer(): void {
     clearTimeout(this.timer);
-    if (this.stopped) return;
-    this.timer = setTimeout(() => {
-      this.kick();
-    }, delayMs);
+    this.endWait?.();
   }
 }

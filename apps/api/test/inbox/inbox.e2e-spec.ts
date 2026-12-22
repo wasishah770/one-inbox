@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import type { AgentOutput, MessageDetail, MessagePage, MessageReceipt } from '@one-inbox/shared';
+import type { MessageDetail, MessagePage, MessageReceipt } from '@one-inbox/shared';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatModel } from '../../src/agent/chat-model.js';
@@ -12,7 +12,7 @@ import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { PrismaService } from '../../src/database/prisma.service.js';
 import { JobWorker } from '../../src/jobs/job-worker.service.js';
-import { ScriptedModel } from '../scripted-model.js';
+import { SAMPLE_LEAD as lead, ScriptedModel } from '../scripted-model.js';
 import { seedSampleData, sessionCookie } from '../sessions.js';
 import { TEST_UPLOAD_DIR } from '../upload-dir.js';
 
@@ -34,27 +34,6 @@ class ScriptedReader extends MediaReader {
   }
 }
 
-const lead: AgentOutput = {
-  ordersToSystem: [],
-  records: [
-    {
-      recordType: 'LEAD',
-      payload: {
-        plotCode: null,
-        name: null,
-        phone: '0312-9988776',
-        sizeMarla: 5,
-        preferredBlock: null,
-        budgetMinPkr: null,
-        budgetMaxPkr: null,
-        source: null,
-        callRequested: true,
-      },
-      summary: 'Wants a 5 marla plot',
-      openQuestions: [],
-    },
-  ],
-};
 const TEXT = '5 marla plot chahiye, 0312-9988776';
 const OGG = Buffer.from('OggS voice note');
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);

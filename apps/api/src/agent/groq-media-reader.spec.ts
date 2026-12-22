@@ -1,4 +1,4 @@
-import Groq from 'groq-sdk';
+import { Groq } from 'groq-sdk';
 import { describe, expect, it } from 'vitest';
 import { GroqMediaReader } from './groq-media-reader.js';
 

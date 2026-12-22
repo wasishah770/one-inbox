@@ -8,7 +8,7 @@ import { createPgAdapter } from './pg-adapter.js';
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor(@Inject(APP_ENV) env: AppEnv) {
-    super({ adapter: createPgAdapter(env.databaseUrl) });
+    super({ adapter: createPgAdapter(env.databaseUrl, env.onVercel) });
   }
 
   async onModuleDestroy(): Promise<void> {

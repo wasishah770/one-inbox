@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 
-/** Private storage for uploaded files. Paths are generated here, never taken from a sender. */
+/** A new path for a file. Never taken from a sender. */
+export function newFilePath(extension: string): string {
+  return `messages/${randomUUID()}.${extension}`;
+}
+
+/** Private storage for uploaded files. */
 export abstract class FileStorage {
   /** Stores the file and returns its path. */
   abstract save(data: Buffer, extension: string): Promise<string>;
@@ -20,7 +25,7 @@ export class LocalFileStorage extends FileStorage {
   }
 
   async save(data: Buffer, extension: string): Promise<string> {
-    const path = `messages/${randomUUID()}.${extension}`;
+    const path = newFilePath(extension);
     const file = this.locate(path);
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, data, { flag: 'wx' });

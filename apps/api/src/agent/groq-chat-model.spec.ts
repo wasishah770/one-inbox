@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import Groq from 'groq-sdk';
+import { Groq } from 'groq-sdk';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GroqChatModel } from './groq-chat-model.js';
 

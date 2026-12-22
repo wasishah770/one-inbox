@@ -14,6 +14,8 @@ describe('loadEnv', () => {
       groqApiKey: GROQ_API_KEY,
       uploadDir: expect.stringMatching(/[\\/]\.data[\\/]uploads$/) as unknown,
       mcpToken: null,
+      cronSecret: null,
+      onVercel: false,
       mail: null,
       secureCookies: false,
     });
@@ -45,6 +47,26 @@ describe('loadEnv', () => {
     const short = () => loadEnv({ ...required, MCP_TOKEN: 'too-short' });
     expect(short).toThrow(/MCP_TOKEN: must have at least 32/);
     expect(short).not.toThrow(/too-short/);
+  });
+
+  it('uses secure cookies in production, unless it runs on this computer', () => {
+    const production = { ...required, NODE_ENV: 'production' };
+    expect(loadEnv(production).secureCookies).toBe(true);
+    expect(loadEnv({ ...production, SECURE_COOKIES: 'false' }).secureCookies).toBe(false);
+  });
+
+  it('refuses to run on Vercel with settings that lose files or expose logins', () => {
+    const vercel = { ...required, NODE_ENV: 'production', VERCEL: '1' };
+    expect(() => loadEnv(vercel)).toThrow(/BLOB_STORE_ID: is missing/);
+    expect(loadEnv({ ...vercel, BLOB_STORE_ID: 'store_1' }).onVercel).toBe(true);
+    expect(loadEnv({ ...vercel, BLOB_READ_WRITE_TOKEN: 'token' }).onVercel).toBe(true);
+    const insecure = { ...vercel, BLOB_STORE_ID: 'store_1', SECURE_COOKIES: 'false' };
+    expect(() => loadEnv(insecure)).toThrow(/SECURE_COOKIES: must not be false/);
+  });
+
+  it('refuses a short secret for the daily job', () => {
+    expect(() => loadEnv({ ...required, CRON_SECRET: 'short' })).toThrow(/CRON_SECRET/);
+    expect(loadEnv({ ...required, CRON_SECRET: 'x'.repeat(16) }).cronSecret).toHaveLength(16);
   });
 
   describe('email', () => {

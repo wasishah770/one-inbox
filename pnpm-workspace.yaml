@@ -54,6 +54,9 @@ catalog:
   groq-sdk: 1.6.0
   # Email (account links)
   nodemailer: 10.6.8
+  # Hosting on Vercel: background work, database pool, private files
+  '@vercel/functions': 4.0.5
+  '@vercel/blob': 3.0.0
   # MCP server (the client is used by its tests)
   '@modelcontextprotocol/server': 2.6.0
   '@modelcontextprotocol/client': 2.6.0

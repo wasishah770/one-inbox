@@ -187,6 +187,8 @@ export class InboxService {
       this.prisma,
       rows.map(({ id }) => id),
     );
+    // Someone is waiting for these. On Vercel nothing else may be left to pick them up.
+    if (queued.size > 0) this.worker.kick();
     const items = rows.map((row) => ({
       id: row.id,
       channel: row.channel,
@@ -226,13 +228,15 @@ export class InboxService {
       },
     });
     if (row === null) throw new NotFoundException('Message not found');
+    const queued = (await countOpenJobs(this.prisma, id)) > 0;
+    if (queued) this.worker.kick();
     return {
       id: row.id,
       channel: row.channel,
       senderName: row.senderName,
       senderPhone: row.senderPhone,
       senderEmail: row.senderEmail,
-      queued: (await countOpenJobs(this.prisma, id)) > 0,
+      queued,
       body: row.body,
       receivedAt: row.receivedAt.toISOString(),
       status: statusFor(staff, row),
