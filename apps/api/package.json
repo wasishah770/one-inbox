@@ -1,0 +1,41 @@
+{
+  "name": "@one-inbox/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "One Inbox API: message intake, AI agent, review workflow and MCP server.",
+  "type": "module",
+  "scripts": {
+    "build": "prisma generate && nest build",
+    "dev": "prisma generate && nest start --watch",
+    "start": "node dist/main.js",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:seed": "pnpm build && prisma db seed"
+  },
+  "dependencies": {
+    "@nestjs/common": "catalog:",
+    "@nestjs/core": "catalog:",
+    "@nestjs/platform-express": "catalog:",
+    "@one-inbox/shared": "workspace:*",
+    "@prisma/adapter-pg": "catalog:",
+    "@prisma/client": "catalog:",
+    "pg": "catalog:",
+    "reflect-metadata": "catalog:",
+    "rxjs": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "catalog:",
+    "@nestjs/testing": "catalog:",
+    "@swc/core": "catalog:",
+    "@types/express": "catalog:",
+    "@types/pg": "catalog:",
+    "@types/supertest": "catalog:",
+    "prisma": "catalog:",
+    "supertest": "catalog:",
+    "unplugin-swc": "catalog:"
+  }
+}

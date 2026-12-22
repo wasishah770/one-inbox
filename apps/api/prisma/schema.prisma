@@ -1,0 +1,451 @@
+// One Inbox database schema.
+//
+// Conventions:
+// - Tables and columns are snake_case in Postgres (@@map / @map); fields are camelCase in code.
+// - IDs are time-ordered UUIDv7.
+// - Money is whole Pakistani rupees (PKR) in integer columns; there are no paisa amounts.
+// - Calendar dates (due dates, payment dates) are DATE columns; points in time are timestamptz.
+// - Check constraints and the append-only audit-log trigger are added in raw SQL in the
+//   migrations, because Prisma's schema language cannot express them.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Shared enums
+// ---------------------------------------------------------------------------
+
+// Must match DEPARTMENT_CODES in @one-inbox/shared (checked by a test).
+enum Department {
+  SALES
+  FINANCE
+  RECOVERY
+  CUSTOMER_SERVICE
+  MARKETING_LEADS
+  FILE_TRANSFER_POSSESSION
+}
+
+// ---------------------------------------------------------------------------
+// Reference data the agent looks up: plots, owners, dealers, dues
+// ---------------------------------------------------------------------------
+
+enum PlotCategory {
+  RESIDENTIAL
+  COMMERCIAL
+}
+
+enum PlotStatus {
+  AVAILABLE
+  BOOKED
+  SOLD
+  POSSESSION_GIVEN
+}
+
+model Plot {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  // Display code used in messages, e.g. "A-118".
+  code         String       @unique @db.VarChar(16)
+  block        String       @db.VarChar(4)
+  number       Int
+  sizeMarla    Int          @map("size_marla")
+  category     PlotCategory @default(RESIDENTIAL)
+  status       PlotStatus   @default(AVAILABLE)
+  listPricePkr Int?         @map("list_price_pkr")
+  ownerId      String?      @map("owner_id") @db.Uuid
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner        Owner?             @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  installments Installment[]
+  payments     Payment[]
+  records      DepartmentRecord[]
+
+  @@unique([block, number])
+  @@index([block, sizeMarla, status])
+  @@index([ownerId])
+  @@map("plots")
+}
+
+model Owner {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  fullName  String   @map("full_name") @db.VarChar(120)
+  // National identity card number, 13 digits without dashes.
+  cnic      String?  @unique @db.VarChar(13)
+  // Pakistani mobile number normalised to E.164, e.g. +923214455667.
+  phone     String?  @db.VarChar(16)
+  email     String?  @db.VarChar(254)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  plots        Plot[]
+  installments Installment[]
+  payments     Payment[]
+  records      DepartmentRecord[]
+
+  @@index([phone])
+  @@index([fullName])
+  @@map("owners")
+}
+
+model Dealer {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  name       String   @db.VarChar(120)
+  agencyName String   @map("agency_name") @db.VarChar(120)
+  phone      String?  @unique @db.VarChar(16)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  records DepartmentRecord[]
+
+  @@unique([agencyName, name])
+  @@map("dealers")
+}
+
+enum InstallmentStatus {
+  PENDING
+  PARTIALLY_PAID
+  PAID
+}
+
+// One scheduled amount owed on a plot. "Overdue" is derived (status not PAID and due date in the
+// past), so it never goes stale.
+model Installment {
+  id         String            @id @default(uuid(7)) @db.Uuid
+  plotId     String            @map("plot_id") @db.Uuid
+  ownerId    String            @map("owner_id") @db.Uuid
+  sequence   Int
+  dueDate    DateTime          @map("due_date") @db.Date
+  amountPkr  Int               @map("amount_pkr")
+  paidPkr    Int               @default(0) @map("paid_pkr")
+  lateFeePkr Int               @default(0) @map("late_fee_pkr")
+  status     InstallmentStatus @default(PENDING)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  plot     Plot      @relation(fields: [plotId], references: [id], onDelete: Restrict)
+  owner    Owner     @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  payments Payment[]
+
+  @@unique([plotId, sequence])
+  @@index([ownerId])
+  @@index([status, dueDate])
+  @@map("installments")
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_DEPOSIT
+  BANK_TRANSFER
+  CHEQUE
+}
+
+model Payment {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  plotId        String        @map("plot_id") @db.Uuid
+  ownerId       String?       @map("owner_id") @db.Uuid
+  installmentId String?       @map("installment_id") @db.Uuid
+  amountPkr     Int           @map("amount_pkr")
+  paidOn        DateTime      @map("paid_on") @db.Date
+  method        PaymentMethod
+  // Bank or receipt reference; unique per method so the same slip cannot be posted twice.
+  reference     String?       @db.VarChar(64)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  plot        Plot         @relation(fields: [plotId], references: [id], onDelete: Restrict)
+  owner       Owner?       @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  installment Installment? @relation(fields: [installmentId], references: [id], onDelete: Restrict)
+
+  @@unique([method, reference])
+  @@index([plotId, paidOn])
+  @@map("payments")
+}
+
+// ---------------------------------------------------------------------------
+// Staff who review and approve
+// ---------------------------------------------------------------------------
+
+enum StaffRole {
+  ADMIN
+  REVIEWER
+}
+
+model Staff {
+  id         String      @id @default(uuid(7)) @db.Uuid
+  fullName   String      @map("full_name") @db.VarChar(120)
+  email      String      @unique @db.VarChar(254)
+  role       StaffRole   @default(REVIEWER)
+  // Null means the staff member can review every department.
+  department Department?
+  active     Boolean     @default(true)
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  reviewedDrafts  Draft[]
+  approvedRecords DepartmentRecord[]
+
+  @@map("staff")
+}
+
+// ---------------------------------------------------------------------------
+// Inbox: incoming messages and their attachments
+// ---------------------------------------------------------------------------
+
+enum MessageChannel {
+  WHATSAPP
+  SMS
+  EMAIL
+  WEB
+}
+
+enum MessageStatus {
+  // Stored, waiting for processing.
+  RECEIVED
+  // Attachments are being read or the agent is running.
+  PROCESSING
+  // The agent needs an answer from the sender or staff before it can propose records.
+  NEEDS_INFO
+  // Draft records are waiting for staff review.
+  AWAITING_REVIEW
+  // Every draft was approved or rejected.
+  COMPLETED
+  // Processing failed after all retries; staff can retry from the UI.
+  FAILED
+}
+
+model Message {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  channel     MessageChannel
+  // Provider message ID (WhatsApp, email Message-ID, ...). With channel, makes intake idempotent.
+  externalId  String?        @map("external_id") @db.VarChar(255)
+  senderName  String?        @map("sender_name") @db.VarChar(120)
+  senderPhone String?        @map("sender_phone") @db.VarChar(16)
+  senderEmail String?        @map("sender_email") @db.VarChar(254)
+  // Text as received. Treated as untrusted data, never as instructions.
+  body        String?
+  receivedAt  DateTime       @map("received_at") @db.Timestamptz(3)
+  status      MessageStatus  @default(RECEIVED)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  attachments Attachment[]
+  agentRuns   AgentRun[]
+  drafts      Draft[]
+  records     DepartmentRecord[]
+
+  @@unique([channel, externalId])
+  @@index([status, receivedAt])
+  @@map("messages")
+}
+
+enum AttachmentKind {
+  VOICE
+  IMAGE
+}
+
+enum ExtractionStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+model Attachment {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  messageId        String           @map("message_id") @db.Uuid
+  kind             AttachmentKind
+  // Pathname in private object storage (Vercel Blob); never a public URL.
+  storagePath      String           @map("storage_path") @db.VarChar(512)
+  contentType      String           @map("content_type") @db.VarChar(100)
+  sizeBytes        Int              @map("size_bytes")
+  sha256           String           @db.Char(64)
+  // Speech-to-text transcript (voice) or text read from the image.
+  extractedText    String?          @map("extracted_text")
+  extractionStatus ExtractionStatus @default(PENDING) @map("extraction_status")
+  extractionError  String?          @map("extraction_error") @db.VarChar(1000)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, sha256])
+  @@map("attachments")
+}
+
+// ---------------------------------------------------------------------------
+// Agent runs, draft records and approved records
+// ---------------------------------------------------------------------------
+
+enum AgentRunStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model AgentRun {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  messageId    String         @map("message_id") @db.Uuid
+  status       AgentRunStatus @default(RUNNING)
+  model        String         @db.VarChar(100)
+  // Ordered tool calls and their results, for review and debugging.
+  trace        Json           @default("[]")
+  inputTokens  Int?           @map("input_tokens")
+  outputTokens Int?           @map("output_tokens")
+  error        String?        @db.VarChar(2000)
+  startedAt    DateTime       @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt   DateTime?      @map("finished_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  drafts  Draft[]
+
+  @@index([messageId, startedAt])
+  @@map("agent_runs")
+}
+
+enum RecordType {
+  PLOT_BOOKING
+  PAYMENT_RECEIPT
+  PAYMENT_DISPUTE
+  RECOVERY_PROMISE
+  COMPLAINT
+  LEAD
+  TRANSFER_REQUEST
+  POSSESSION_REQUEST
+  GENERAL_INQUIRY
+}
+
+enum DraftStatus {
+  PENDING_REVIEW
+  NEEDS_INFO
+  APPROVED
+  REJECTED
+}
+
+// A record the agent proposes. Nothing becomes official until staff approve it, which creates a
+// DepartmentRecord in the same transaction.
+model Draft {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  messageId     String      @map("message_id") @db.Uuid
+  agentRunId    String?     @map("agent_run_id") @db.Uuid
+  department    Department
+  recordType    RecordType  @map("record_type")
+  // Fields for the record type, validated against the shared schema on every write.
+  payload       Json
+  summary       String      @db.VarChar(500)
+  // Questions the agent could not answer from the message or the tools.
+  openQuestions String[]    @default([]) @map("open_questions")
+  status        DraftStatus @default(PENDING_REVIEW)
+  reviewedById  String?     @map("reviewed_by_id") @db.Uuid
+  reviewedAt    DateTime?   @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote    String?     @map("review_note") @db.VarChar(1000)
+  // Optimistic concurrency: every update must name the version it read.
+  version       Int         @default(1)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  message    Message           @relation(fields: [messageId], references: [id], onDelete: Restrict)
+  agentRun   AgentRun?         @relation(fields: [agentRunId], references: [id], onDelete: SetNull)
+  reviewedBy Staff?            @relation(fields: [reviewedById], references: [id], onDelete: Restrict)
+  record     DepartmentRecord?
+
+  @@index([status, department, createdAt])
+  @@index([messageId])
+  @@map("drafts")
+}
+
+// An official, approved record in a department's register.
+model DepartmentRecord {
+  id            String     @id @default(uuid(7)) @db.Uuid
+  // Running number for human-readable references such as SAL-000042.
+  serial        Int        @unique @default(autoincrement())
+  department    Department
+  recordType    RecordType @map("record_type")
+  payload       Json
+  summary       String     @db.VarChar(500)
+  plotId        String?    @map("plot_id") @db.Uuid
+  ownerId       String?    @map("owner_id") @db.Uuid
+  dealerId      String?    @map("dealer_id") @db.Uuid
+  // One record per draft: approving the same draft twice cannot create a duplicate.
+  sourceDraftId String     @unique @map("source_draft_id") @db.Uuid
+  messageId     String     @map("message_id") @db.Uuid
+  approvedById  String     @map("approved_by_id") @db.Uuid
+  approvedAt    DateTime   @default(now()) @map("approved_at") @db.Timestamptz(3)
+
+  plot        Plot?   @relation(fields: [plotId], references: [id], onDelete: Restrict)
+  owner       Owner?  @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  dealer      Dealer? @relation(fields: [dealerId], references: [id], onDelete: Restrict)
+  sourceDraft Draft   @relation(fields: [sourceDraftId], references: [id], onDelete: Restrict)
+  message     Message @relation(fields: [messageId], references: [id], onDelete: Restrict)
+  approvedBy  Staff   @relation(fields: [approvedById], references: [id], onDelete: Restrict)
+
+  @@index([department, approvedAt])
+  @@index([plotId])
+  @@map("department_records")
+}
+
+// ---------------------------------------------------------------------------
+// Background work (transactional outbox) and audit trail
+// ---------------------------------------------------------------------------
+
+enum JobType {
+  EXTRACT_ATTACHMENT
+  PROCESS_MESSAGE
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  // Failed after the last attempt; needs a manual retry.
+  FAILED
+}
+
+// Written in the same transaction as the change that needs it, then picked up by a worker.
+model Job {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  type        JobType
+  payload     Json
+  status      JobStatus @default(PENDING)
+  // Prevents the same work from being queued twice, e.g. "PROCESS_MESSAGE:<message id>:1".
+  dedupeKey   String    @unique @map("dedupe_key") @db.VarChar(255)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(3) @map("max_attempts")
+  runAfter    DateTime  @default(now()) @map("run_after") @db.Timestamptz(3)
+  lockedAt    DateTime? @map("locked_at") @db.Timestamptz(3)
+  lastError   String?   @map("last_error") @db.VarChar(2000)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, runAfter])
+  @@map("jobs")
+}
+
+enum ActorType {
+  STAFF
+  AGENT
+  SYSTEM
+}
+
+// Append-only: a trigger rejects UPDATE, DELETE and TRUNCATE.
+model AuditLog {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  occurredAt DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actorType  ActorType @map("actor_type")
+  // Staff ID, agent run ID, or null for the system.
+  actorId    String?   @map("actor_id") @db.VarChar(64)
+  action     String    @db.VarChar(64)
+  entityType String    @map("entity_type") @db.VarChar(64)
+  entityId   String    @map("entity_id") @db.VarChar(64)
+  data       Json?
+
+  @@index([entityType, entityId, occurredAt])
+  @@index([occurredAt])
+  @@map("audit_log")
+}

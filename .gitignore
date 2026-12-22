@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Generated code
+**/src/generated/
+
+# Test output
+coverage/
+
+# Environment files: secrets never go into git. Only the example is committed.
+.env
+.env.*
+!.env.example
+
+# Platform and editor
+.vercel/
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,86 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Exact versions only (see docs/dependency-upgrade-policy.md).
+savePrefix: ''
+
+# Shared versions: every workspace package refers to these with "catalog:".
+catalog:
+  # Language and runtime types
+  typescript: 6.0.3
+  '@types/node': 26.6.12
+  # Validation (shared contracts, AI output, request validation)
+  zod: 4.6.7
+  # Tooling
+  eslint: 10.17.0
+  '@eslint/js': 10.0.1
+  typescript-eslint: 8.77.0
+  globals: 17.15.1
+  prettier: 3.10.3
+  vitest: 5.1.2
+  # Frontend
+  next: 16.5.3
+  react: 19.3.1
+  react-dom: 19.3.1
+  '@types/react': 19.3.4
+  '@types/react-dom': 19.3.0
+  eslint-config-next: 16.5.3
+  tailwindcss: 4.3.5
+  '@tailwindcss/postcss': 4.3.5
+  # Backend
+  '@nestjs/common': 12.7.4
+  '@nestjs/core': 12.7.4
+  '@nestjs/platform-express': 12.7.4
+  '@nestjs/testing': 12.7.4
+  '@nestjs/cli': 12.0.15
+  reflect-metadata: 0.2.2
+  rxjs: 7.8.2
+  '@types/express': 5.0.6
+  supertest: 7.3.2
+  '@types/supertest': 7.2.1
+  unplugin-swc: 2.0.0
+  '@swc/core': 1.16.32
+  # Database
+  prisma: 7.10.1
+  '@prisma/client': 7.10.1
+  '@prisma/adapter-pg': 7.10.1
+  pg: 8.23.1
+  '@types/pg': 8.23.1
+
+# Security overrides for exact pins inside CLI packages.
+# Remove each one when the upstream package ships the fix (see docs/technology-decisions.md §4).
+overrides:
+  # GHSA-7589-6fvf-x4pw (effect ReDoS), pinned 3.20.0 by @prisma/config 7.10.1
+  '@prisma/config>effect': 3.22.6
+  # GHSA-f763-mv98-7rv9 (mysql2 SQL injection), pinned 3.24.4 by prisma 7.10.1
+  prisma>mysql2: 3.27.0
+  # GHSA-3924-r96c-gp9w (minimatch cache-key bypass), pinned 11.0.9 by @nestjs/cli 12.0.15
+  '@nestjs/cli>minimatch': 11.0.19
+  # Tested peer exception (docs/technology-decisions.md §2, "ESLint 10"): these plugins, pulled in
+  # by eslint-config-next 16.5.3, still declare eslint <= 9 but were verified to work on ESLint 10.
+  # Remove when they declare ^10. ESLint 9 is end-of-life.
+  eslint-plugin-import>eslint:peer: 10.17.0
+  eslint-plugin-jsx-a11y>eslint:peer: 10.17.0
+  eslint-plugin-react>eslint:peer: 10.17.0
+
+# Exact versions approved in the initial audit while still younger than pnpm's minimum release age
+# (added by pnpm). Remove an entry when its version is upgraded.
+minimumReleaseAgeExclude:
+  - '@typescript-eslint/eslint-plugin@8.77.0'
+  - '@typescript-eslint/parser@8.77.0'
+  - '@typescript-eslint/project-service@8.77.0'
+  - '@typescript-eslint/scope-manager@8.77.0'
+  - '@typescript-eslint/tsconfig-utils@8.77.0'
+  - '@typescript-eslint/type-utils@8.77.0'
+  - '@typescript-eslint/types@8.77.0'
+  - '@typescript-eslint/typescript-estree@8.77.0'
+  - '@typescript-eslint/utils@8.77.0'
+  - '@typescript-eslint/visitor-keys@8.77.0'
+  - globals@17.15.1
+  - typescript-eslint@8.77.0
+
+allowBuilds:
+  '@prisma/engines': true
+  '@swc/core': true
+  prisma: true

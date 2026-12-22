@@ -1,0 +1,28 @@
+# Local development only. Production runs on Vercel with managed Postgres (Neon); see README.
+# Start: docker compose up -d db
+name: one-inbox
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      # Local-only credentials for a database bound to 127.0.0.1. Override them in .env.local.
+      POSTGRES_USER: one_inbox
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-one_inbox_local}
+      POSTGRES_DB: one_inbox
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-one_inbox_app_local}
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/18/docker, so mount the parent.
+      - db-data:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U one_inbox -d one_inbox']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db-data:

@@ -1,0 +1,19 @@
+import swc from 'unplugin-swc';
+import { defineConfig } from 'vitest/config';
+import { TEST_DATABASE_URL, TEST_DATABASE_URL_UNPOOLED } from './test/database-urls.js';
+
+// Vitest's default transform does not emit decorator metadata.
+// NestJS dependency injection needs it, so tests are compiled with SWC instead.
+export default defineConfig({
+  plugins: [swc.vite({ module: { type: 'es6' } })],
+  test: {
+    environment: 'node',
+    include: ['src/**/*.spec.ts', 'test/**/*.{int,e2e}-spec.ts'],
+    globalSetup: './test/global-setup.ts',
+    env: {
+      NODE_ENV: 'test',
+      DATABASE_URL: TEST_DATABASE_URL,
+      DATABASE_URL_UNPOOLED: TEST_DATABASE_URL_UNPOOLED,
+    },
+  },
+});
