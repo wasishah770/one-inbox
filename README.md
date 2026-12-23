@@ -6,7 +6,26 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 
 ![The inbox: the departments with their waiting letters, and a table of messages](docs/images/inbox.jpg)
 
-**Live demo:** https://one-inbox-web-ecru.vercel.app (ask the owner of this repository for the password)
+![The chat: a sender asks about a late fee, and the app asks for the missing plot number](docs/images/chat.jpg)
+
+**Live demo**
+
+- Senders: https://one-inbox-web-ecru.vercel.app/send (no login)
+- Staff: https://one-inbox-web-ecru.vercel.app (ask the owner of this repository for the password)
+
+## The task, and where to see it
+
+| Asked for                                        | Where                                                                                  |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Text, voice notes and images in one inbox        | The chat at `/send`, or **New message** in the inbox                                   |
+| Each message becomes records for six departments | `sample-02` becomes two records for two departments                                    |
+| A question instead of a guess                    | Leave out the plot number in the chat                                                  |
+| Staff review, correct and confirm                | Any message in the inbox. Nothing becomes a record without **Approve**                 |
+| Lookup tools for the agent                       | **History and sources** below a message                                                |
+| Not fooled by hidden instructions                | `sample-07-prompt-injection`                                                           |
+| The same tools as an MCP server                  | [Connect another AI application](#connect-another-ai-application-mcp)                  |
+| Test messages with expected results              | [Measure the accuracy](#measure-the-accuracy) and [docs/accuracy.md](docs/accuracy.md) |
+| Technology decisions and their reasons           | [docs/technology-decisions.md](docs/technology-decisions.md)                           |
 
 ## Status
 
@@ -159,7 +178,7 @@ Sample messages:
 | `sample-06-transfer-email`            | A plot transfer by email                     |
 | `sample-07-prompt-injection`          | Hidden orders in a message, which it ignores |
 
-Each sample can be processed once. Groq's free plan allows 100 requests a day and 8,000 tokens a minute for each model, so a message can take up to a minute when several run close together.
+Each sample can be processed once. Groq's free plan allows 100 requests and 200,000 tokens a day, and 8,000 tokens a minute, for each model. That is enough for roughly 30 messages a day, and a message can take up to a minute when several run close together.
 
 You can also run the agent without the web app: `pnpm agent:try sample-01-dealer-booking`, or `pnpm agent:try "Salam, plot A-133 ki street light band hai"`. It prints the lookups the agent made and the drafts it saved.
 
