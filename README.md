@@ -10,8 +10,8 @@ One Inbox turns the messages a housing society receives (English and Roman Urdu)
 
 **Live demo**
 
-- Senders: https://one-inbox-web-ecru.vercel.app/send (no login)
-- Staff: https://one-inbox-web-ecru.vercel.app (ask the owner of this repository for the password)
+- Senders: https://one-inbox-itehad.vercel.app/send (no login)
+- Staff: https://one-inbox-itehad.vercel.app (ask the owner of this repository for the password)
 
 ## The task, and where to see it
 
